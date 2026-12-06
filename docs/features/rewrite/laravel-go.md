@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Step 1.1 done: the skeleton runs on MySQL 8.2 in Docker (`make init`), README and CLAUDE.md written. Next: step 1.2, the self-sufficient production image. Blocked: nothing (Q16 before 1.5).
+> **Status (2026-12-06):** 1.2a done: `make image` builds a 42 MB production image that serves the app. Next: 1.2b (wait for the database, back it up, migrate at start). Blocked: nothing.
 
 ## Plan
 
@@ -14,10 +14,13 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.1b | Le squelette Laravel Go est généré tel quel | 1.1a | Done | |
 | 1.1c | L'appli tourne sur MySQL avec docker compose | 1.1b | Done | |
 | 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | Done | |
-| 1.2 | Une image de production autosuffisante se construit | 1.1 | To do | |
+| 1.2 | Une image de production autosuffisante se construit | 1.1 | Validated | |
+| 1.2a | L'image de prod se construit | — | Done | |
+| 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | To do | |
+| 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | To do | |
 | 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
-| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | Q16 |
+| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
 | 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
 | 2   | **Domaines** | | | |
 | 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
@@ -47,9 +50,7 @@ Priority: P1 changes the design or the scope, to ask first; P2 needed before its
 
 | #   | Prio | Question | To | Step |
 |-----|------|----------|----|------|
-| Q16 | P2 | Le squelette range les opérations métier dans `actions/` (un seul package, un fichier par domaine), les value objects et enums dans `support/`, les règles de validation réutilisées dans `rules/`. a) on suit cette convention : commandes, requêtes et leurs traitements dans `actions/` (`actions/entries.go`…), le bus dans `cqs/` (proposé) ; b) on garde `domain/<domaine>/` comme validé. | Lead | 1.5 |
-
-- *Q16: found in the generated `writing-laravel-go-apps` skill (2026-12-06). (a) follows the docs and removes any import cycle between domains (a transfer dispatches entry commands from the same package), at the cost of one large package split by file; (b) keeps pyxis's per-domain folders. Revises §7 *Laravel layout with a CQS domain layer* if (a). Needed before 1.5; 1.2 to 1.4 do not depend on it.*
+| —   |      |          |    |      |
 
 ---
 
@@ -175,8 +176,9 @@ Outline validated 2026-12-06; the choices and their alternatives are in §7. Dat
 main.go, bootstrap/app.go          entry point and options (routes, migrations, commands, schedule)
 routes/web.go                      routes, Laravel naming
 handlers/<resource>/               HTTP: bind the form, dispatch, render a page or an htmx fragment
-domain/<domain>/                   commands, queries, their handlers, business rules, value objects
-domain/shared/                     transfer, balancing, periodic entries, yearly history
+actions/                           commands, queries and their handlers, one file per domain
+support/                           value objects, enums, errors
+rules/                             reused validation rules (French messages)
 cqs/                               the bus and its middlewares
 models/                            every entity, one package (no import cycle)
 database/{migrations,factories,seeders}/
@@ -196,7 +198,7 @@ flowchart LR
         validation["validation, business rules"] --> transaction["transaction (commands)"]
         transaction --> logging["logs, duration"]
     end
-    logging --> domainHandler["domain/&lt;domain&gt;: handler"]
+    logging --> domainHandler["actions: handler"]
     domainHandler --> models["models, database"]
     domainHandler -.->|nested command, savepoint| validation
     handler -->|page or fragment| browser
@@ -243,6 +245,32 @@ A developer starts the Laravel for Go app (the generated skeleton, no pyxis feat
 **To settle**
 
 —
+
+### 1.2 Une image de production autosuffisante se construit
+
+Whoever runs the app starts one published image and gets the app, as with pyxis today: it waits for its database, backs it up, migrates it and serves; the same image started with another command runs the scheduled tasks. Follows 1.1; unblocks the CI (1.3) and the release (5.1).
+
+**Spec**
+
+- « dans l'idée b) pour le flow complet » (Q5: an image published on each tag)
+- « actuellement on a une image autosuffisante. On la lance et elle fait tourner l'app. De la même façon qu'en local. » (Q12)
+- « en prod on a le container php qui est lancé avec la commande pour le run de scheduler. » (E8)
+- Decisions it applies: §7 *Self-sufficient image, run outside the repository*, *Scheduler in a second container of the same image*, *MySQL 8.2, as production*, *Behind Traefik, plain HTTP*; §5 *Build and run*.
+
+**Decided**
+
+- Build: all in `docker/Dockerfile`, target `prod`: stage `assets` (Node: `npm ci`, `npm run build` into `public/build`), stage `build` (Go: modules in a cached layer, then `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"`, a static binary holding views and migrations), final stage on alpine with the binary, `public/` and `storage/` beside it, a non-root user, `SERVER_HOST=0.0.0.0`, port 8000. Same build locally and in the CI.
+- Start (`docker/entrypoint.sh`, as pyxis's): wait for the database by looping on `./app migrate:status`; when `BACKUP_DIR` is set and migrations are pending, `mariadb-dump` gzipped, the last `BACKUP_RETENTION` (10) kept, credentials read from `DATABASE_URL` (percent-encoded characters not decoded, documented); `./app migrate --force` unless `RUN_MIGRATIONS=0`; then `exec` the command under `tini`.
+- Scheduler: the same image with `./app schedule:work` and `RUN_MIGRATIONS=0`; ticks are not a scheduler (the docs send time-of-day work to the scheduler). Fallback if `schedule:work` misbehaves: `supercronic` running `./app schedule:run` in that container. No queue worker: no asynchronous work.
+- Configuration through the environment only, no `.env` in the image (`APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY`, `APP_URL`, `DATABASE_URL`, `TRUSTED_PROXIES`); in production Laravel answers only `APP_URL`'s host.
+- No `HEALTHCHECK` in the image, as pyxis (the scheduler container serves no page); `/up` documented for the platform.
+- OCI labels (source, licence, version, revision, created) from build arguments, platform `linux/amd64`.
+- Local check: `docker/compose.prod.yaml` (database, app, scheduler from the production image, production settings), also the model for the server; `make image` builds the image.
+- On the way (2026-12-06): the image sets in `ENV` the settings where the skeleton's `.env.example` and the framework defaults differ (`SESSION_DRIVER=database`, `CACHE_STORE=database`; without them, cookie sessions and an in-memory cache), plus `APP_NAME=Pyxis`, `APP_ENV=production`, `APP_DEBUG=false`, `SERVER_HOST=0.0.0.0`: whoever runs it gives `APP_KEY`, `APP_URL`, `DATABASE_URL`. Alpine 3.25, user `pyxis` (uid 10001) owning only `storage/`, the binary read-only. The assets stage copies only the frontend inputs (`package*.json`, `vite.config.ts`, `tsconfig.json`, `resources/`, `public/`), so a Go change does not rebuild them; Go modules in their own layer, the Go build cache in a BuildKit cache mount. No `source` label until the GitHub repository exists; version, revision and date are build arguments (`make image` passes `git describe`, the commit, the UTC date).
+
+**To settle**
+
+- Whether `schedule:work` holds in production: checked in 1.2c.
 
 ## 7. Decisions
 
@@ -325,8 +353,9 @@ Pyxis `master` at `74014e3` (2026-10-25) is the reference for the whole R&D, wha
 
 ### Laravel layout with a CQS domain layer (2026-12-06)
 
-Laravel for Go's layout (`models/`, `handlers/<resource>/`, `routes/`, `database/`, `commands/`, `resources/`), plus `domain/<domain>/` for the commands, queries, their handlers, business rules and value objects, `domain/shared/` for the cross-domain operations, `cqs/` for the bus. Every entity lives in `models/`: Go forbids import cycles, and pyxis's entities reference each other both ways. HTTP handlers stay thin: bind the form, dispatch, render. (E1, the user)
-Not kept: everything per domain, models included, as pyxis: import cycles between models, far from the docs.
+Laravel for Go's layout (`models/`, `handlers/<resource>/`, `routes/`, `database/`, `commands/`, `resources/`), `cqs/` for the bus. Every entity lives in `models/`: Go forbids import cycles, and pyxis's entities reference each other both ways. HTTP handlers stay thin: bind the form, dispatch, render. (E1, the user)
+First the commands, queries and their handlers in `domain/<domain>/` and `domain/shared/`; then (2026-12-06) the skeleton's conventions, found in its `writing-laravel-go-apps` skill: commands, queries and their handlers in `actions/` (one package, one file per domain: `actions/entries.go`…), value objects and enums in `support/`, reused validation rules in `rules/`. (Q16, the user)
+Not kept: everything per domain, models included, as pyxis: import cycles between models, far from the docs. `domain/<domain>/` packages: per-domain folders, but cross-domain imports to manage and a layout the docs do not use.
 
 ### Typed bus on Laravel for Go primitives (2026-12-06)
 
@@ -370,10 +399,16 @@ Production runs MySQL 8.2; dev and CI run the same image (`mysql:8.2`), with `my
 
 A local git repository from step 1.1, no remote until the GitHub repository exists; one commit per sub-step, the untouched skeleton first as the baseline. (Q15, the user)
 
+### Behind Traefik, plain HTTP (2026-12-06)
+
+In production the app sits behind the existing Traefik, which serves HTTPS: the image serves plain HTTP on port 8000 and trusts the proxies listed in `TRUSTED_PROXIES`, as pyxis does. (Q17, the user)
+Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, which expect a load balancer for TLS.
+
 ## 8. Tests
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.2a: Checks (2026-12-06), no Go test (no app code): `make image` builds in about 30 s from scratch, under 3 s cached; image 41.8 MB (binary 31 MB, `public/` 0.7 MB), labels set, runs as uid 10001. Started against the dev database with `APP_KEY`, `APP_URL`, `DATABASE_URL` only: `/up` and `/` 200, the five compiled assets and the favicon 200, no reference to the Vite dev server, a request for another host than `APP_URL`'s answered 400, no error in the logs; `docker stop` returns in under a second (the binary is PID 1 and handles SIGTERM).
 - 1.1: Feature: the skeleton's tests green on MySQL 8.2 (`bin/go test ./...`, test copy `pyxis_test_1` created). Checks (2026-12-06): `make init` from scratch (no `.env`, fresh volumes) in about a minute, then `/up` and `/` answer 200, Vite serves on 5173, a saved `.go` file rebuilds and restarts the server and the worker (air; a bare `touch` does not), no error in the logs; `make lint` green.
 
 ## 9. Deployment
@@ -410,6 +445,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - The full version-matched docs ship in the module (`go.laravel.com@v0.2.0/docs`, 70 guides), found through the generated skill's `docs-path.sh`: the reference from now on, rather than the website.
 - `laravel new --go` has no option at all (the PHP flavor has starter kits, database, no-node…).
 - The skeleton's dev scripts make air warn « build.bin is deprecated »; `npm ci` warns that two packages of the welcome page (`@vgpu/adapter-node`, `webgpu`) have install scripts not allowed. Both left as generated; the welcome page leaves in 1.6.
+- Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
 - The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
 
 ### Pyxis findings (not fixed)

@@ -2,6 +2,7 @@
 
 ARG GO_VERSION=1.27.4
 ARG NODE_VERSION=26
+ARG ALPINE_VERSION=3.25
 
 FROM golang:${GO_VERSION}-bookworm AS go
 
@@ -41,3 +42,58 @@ RUN mkdir -p /home/dev/.cache/go-build /go/pkg/mod \
 WORKDIR /app
 EXPOSE 8000 5173
 CMD ["laravel", "dev"]
+
+# Production: frontend assets, then a static binary (views and migrations embedded),
+# served from an Alpine image next to public/ and storage/, as the deployment guide lays out.
+FROM node:${NODE_VERSION}-bookworm-slim AS assets
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY vite.config.ts tsconfig.json ./
+COPY resources ./resources
+COPY public ./public
+RUN npm run build
+
+FROM go AS build
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/app .
+
+FROM alpine:${ALPINE_VERSION} AS prod
+
+ARG VERSION=""
+ARG REVISION=""
+ARG CREATED=""
+LABEL org.opencontainers.image.title="pyxis.go" \
+      org.opencontainers.image.description="Pyxis, personal savings app, rewritten with Laravel for Go" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.created="${CREATED}"
+
+RUN addgroup -S -g 10001 pyxis && adduser -S -D -H -u 10001 -G pyxis pyxis
+
+WORKDIR /app
+COPY --from=build /out/app ./app
+COPY --from=assets /app/public ./public
+RUN mkdir -p storage/app/private storage/app/public storage/framework/sessions storage/logs \
+    && chown -R pyxis:pyxis storage
+
+# Settings the skeleton's .env.example gives and the framework defaults differ on;
+# APP_KEY, APP_URL and DATABASE_URL come from whoever runs the image.
+ENV APP_NAME=Pyxis \
+    APP_ENV=production \
+    APP_DEBUG=false \
+    SERVER_HOST=0.0.0.0 \
+    SERVER_PORT=8000 \
+    SESSION_DRIVER=database \
+    CACHE_STORE=database
+
+USER 10001:10001
+EXPOSE 8000
+CMD ["./app"]

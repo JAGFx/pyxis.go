@@ -26,6 +26,7 @@ It builds the dev image, installs the npm dependencies, creates `.env` with an a
 | `make test` | Run the test suite |
 | `make lint` | `gofmt` and `go vet` |
 | `make shell` | A shell in the app container |
+| `make image` | Build the production image, `pyxis-go:latest` |
 
 Saving a `.go` file rebuilds and restarts the server; frontend changes hot-reload through Vite.
 

@@ -1,9 +1,14 @@
 .git
 .idea
+.agents
 docs
 node_modules
 public/build
+public/hot
+bootstrap/ssr
 storage
 .env
 .env.*
 !.env.example
+# the binary `go build -o app .` leaves at the root
+app
