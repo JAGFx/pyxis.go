@@ -1,0 +1,9 @@
+.git
+.idea
+docs
+node_modules
+public/build
+storage
+.env
+.env.*
+!.env.example
