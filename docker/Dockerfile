@@ -72,6 +72,7 @@ ARG CREATED=""
 LABEL org.opencontainers.image.title="pyxis.go" \
       org.opencontainers.image.description="Pyxis, personal savings app, rewritten with Laravel for Go" \
       org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/JAGFx/pyxis.go" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${CREATED}"

@@ -12,7 +12,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 |---|---|
 | Dev environment | Docker, `make init` then `make up`, Go rebuilt and views reloaded on save |
 | Production image | Self-sufficient (waits for MySQL, dumps, migrates), the scheduler in a second container, `docker/compose.prod.yaml` |
-| CI | Lint and tests on every push, on GitHub; `make ci` adds the production image and its smoke test locally |
+| CI | Lint and tests on every push, on GitHub; the production image built, checked and published on `v*` tags; `make ci` checks all of it locally |
 | CQS bus | `cqs.Dispatch` and `cqs.Ask`: validation, a transaction for commands, logs |
 | Data model | pyxis's seven tables, their models and factories |
 | Interface | pyxis's layout and theme, the menu and its navigation, French error pages, htmx and Stimulus |
@@ -68,6 +68,17 @@ The database is published on host port 3307 (`DB_PORT` to change it), user `root
 ## CI
 
 `.github/workflows/ci.yaml` checks every branch push with the same Makefile targets, run on GitHub's runner with Go and Node at the Dockerfile's versions: `make lint`, and `make test` beside a MySQL 8.2 service. Pushes do not build the production image: run `make ci` before each commit, which also builds it and starts it with `make smoke`.
+
+## Release
+
+Pushing a `v*` tag releases the app (`.github/workflows/release.yaml`): the CI runs on the tagged commit, then the production image is built, started by `make smoke`, and pushed to `ghcr.io/jagfx/pyxis-go` with two tags, the version and `latest`.
+
+```shell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+`docker/compose.prod.yaml` runs a published version with `PYXIS_IMAGE=ghcr.io/jagfx/pyxis-go:<version>`.
 
 ## Production image
 
