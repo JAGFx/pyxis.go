@@ -1,0 +1,42 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Entrées"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "entry" "Label" "Entrées" "Detail" (or .Entry.Name "Ajouter") "Before" (render "back" .))}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "back"}}
+{{template "components.button" (dict "Href" (route "entries.index") "Icon" "back" "Color" "acrylic")}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{if .Entry.ID}}{{route "entries.update" "entry" .Entry.ID}}{{else}}{{route "entries.store"}}{{end}}">
+    {{csrfField}}
+    {{if .Entry.ID}}{{methodField "PUT"}}{{end}}
+
+    {{- if .Entry.ID}}
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions)}}
+    {{- else}}
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions "Attrs" (dict "hx-get" (route "entries.create") "hx-target" "#assignment-field" "hx-swap" "outerHTML"))}}
+    {{- end}}
+    {{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Required" true "Value" (old "name" .Entry.Name))}}
+    {{template "components.field-select" (dict "Name" "budget" "Label" "Budget" "Placeholder" "-- Pas de budget --" "Value" (old "budget" .BudgetID) "Options" .BudgetOptions)}}
+    {{template "components.field-text" (dict "Name" "amount" "Label" "Montant" "Required" true "Type" "number" "Step" "0.01" "Suffix" "€" "Value" (old "amount" .Amount))}}
+    {{- if not .Entry.ID}}
+    {{template "assignment-field" .}}
+    {{- end}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}
+
+{{define "assignment-field"}}
+<div id="assignment-field">
+    {{template "components.field-select" (dict "Name" "assignment" "Label" "Affectation à utiliser" "Placeholder" "-- Pas d'affectation --" "Value" (old "assignment" "") "Options" .AssignmentOptions)}}
+</div>
+{{end}}

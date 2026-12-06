@@ -55,7 +55,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Resource("entries", routing.Resource{
-		Index: entries.Index,
+		Index:  entries.Index,
+		Create: entries.Create,
+		Store:  entries.Store,
+		Edit:   entries.Edit,
+		Update: entries.Update,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

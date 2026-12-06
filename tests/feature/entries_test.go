@@ -2,10 +2,15 @@ package feature_test
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/webtest"
 
 	"app/database/factories"
 	"app/models"
@@ -168,4 +173,319 @@ func TestAnHtmxPageAnswersTheListAlone(t *testing.T) {
 	client.Get("/entries").AssertHeader("Vary", "HX-Request").
 		AssertSee("<html").
 		AssertSee(`<div class="mt-4 flex justify-center items-center" hx-boost="true" hx-target="#entries" hx-swap="outerHTML">`)
+}
+
+func TestTheEntriesListLinksToTheNewEntryFormAndToEachEntryActions(t *testing.T) {
+	client := tests.New(t)
+	entry := client.Create(factories.Entry, func(entry *models.Entry) { entry.Name = "Courses" })
+
+	client.Get("/entries").AssertOK().
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/entries/create">`).
+		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="entry-%d-actions"`, entry.ID)).
+		AssertSeeInOrder(
+			fmt.Sprintf(`<div id="entry-%d-actions" data-controller="overlay"`, entry.ID),
+			`<h3 class="text-xl text-center p-2">Courses</h3>`,
+			fmt.Sprintf(`href="http://example.com/entries/%d/edit"`, entry.ID),
+			"<small>Editer</small>",
+		)
+}
+
+// entryForm is the form of an entry, the assignment left out when blank.
+func entryForm(account models.Account, name, amount string, budget *models.Budget, assignment *models.Assignment) url.Values {
+	form := url.Values{"account": {fmt.Sprint(account.ID)}, "name": {name}, "amount": {amount}, "budget": {""}}
+	if budget != nil {
+		form.Set("budget", fmt.Sprint(budget.ID))
+	}
+	if assignment != nil {
+		form.Set("assignment", fmt.Sprint(assignment.ID))
+	}
+
+	return form
+}
+
+// funding makes an assignment of the account holding cents, without target.
+func funding(client *laraveltest.Client, account models.Account, name string, cents int64) models.Assignment {
+	return client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) {
+		assignment.Name, assignment.Amount, assignment.Target = name, cents, nil
+	})
+}
+
+func TestTheNewEntryFormOffersTheActiveAccountsAndBudgetsAndTheFirstAccountsAssignments(t *testing.T) {
+	client := tests.New(t)
+	livretA := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	ldds := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Name, account.Enabled = "Compte clos", false })
+	groceries := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Courses" })
+	old := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name, budget.Enabled = "Ancien budget", false })
+	holidays := funding(client, ldds, "Vacances", 10000)
+	works := funding(client, livretA, "Travaux", 10000)
+
+	client.Get("/entries/create").AssertOK().AssertViewIs("entries.form").
+		AssertSee("<title>Entrées · Pyxis</title>").
+		AssertSee(`<i class="fa-solid fa-cash-register"></i>`).
+		AssertSee(`<p class="text-muted text-sm leading-4">Ajouter</p>`).
+		AssertSee(`href="http://example.com/entries"`).
+		AssertSee(`action="http://example.com/entries"`).
+		AssertSeeInOrder(
+			`<span>Compte</span>`,
+			`<select id="account" name="account" required hx-get="http://example.com/entries/create" hx-swap="outerHTML" hx-target="#assignment-field"`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>LDDS</option>`, ldds.ID),
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Livret A</option>`, livretA.ID),
+			"</select>",
+			`<span>Nom</span>`,
+			`<input type="text" id="name" name="name" value="" required`,
+			`<span>Budget</span>`,
+			`<select id="budget" name="budget"`,
+			`<option value="" class="text-white/30">-- Pas de budget --</option>`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Courses</option>`, groceries.ID),
+			"</select>",
+			`<span>Montant</span>`,
+			`<input type="number" step="0.01" id="amount" name="amount" value="" required`,
+			`<div id="assignment-field">`,
+			`<span>Affectation à utiliser</span>`,
+			`<select id="assignment" name="assignment"`,
+			`<option value="" class="text-white/30">-- Pas d&#39;affectation --</option>`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Vacances</option>`, holidays.ID),
+			"</select>",
+			`<span class="text-white">Valider</span>`,
+		).
+		AssertDontSee(fmt.Sprintf(`value="%d" class="text-gray-900 bg-white">Travaux`, works.ID)).
+		AssertDontSee(fmt.Sprintf(`value="%d"`, closed.ID)).
+		AssertDontSee(fmt.Sprintf(`value="%d" class="text-gray-900 bg-white">Ancien budget`, old.ID)).
+		AssertDontSee(`name="_method"`)
+}
+
+func TestTheAssignmentFieldFollowsTheAccount(t *testing.T) {
+	client := tests.New(t)
+	ldds := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	livretA := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	funding(client, ldds, "Vacances", 10000)
+	works := funding(client, livretA, "Travaux", 10000)
+
+	client.WithHeader("HX-Request", "true").Get(fmt.Sprintf("/entries/create?account=%d", livretA.ID)).AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSeeInOrder(`<div id="assignment-field">`, fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Travaux</option>`, works.ID)).
+		AssertDontSee("Vacances").
+		AssertDontSee(`id="account"`).
+		AssertDontSee("<html")
+
+	// Without JavaScript, the same URL is the whole form for that account.
+	client.Get(fmt.Sprintf("/entries/create?account=%d", livretA.ID)).AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Livret A</option>`, livretA.ID)).
+		AssertSee("Travaux").
+		AssertDontSee("Vacances")
+
+	// A blank account has no assignment.
+	client.WithHeader("HX-Request", "true").Get("/entries/create?account=").AssertOK().
+		AssertSee(`<div id="assignment-field">`).
+		AssertDontSee("Travaux").
+		AssertDontSee("Vacances")
+}
+
+func TestAnEntryIsEnteredAsASpendingOrAProvision(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	budget := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Courses" })
+
+	client.From("/entries/create").Post("/entries", entryForm(account, "Boulangerie", "-12.5", nil, nil)).
+		AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"account_id": account.ID, "name": "Boulangerie", "amount": -1250, "budget_id": nil, "assignment_id": nil})
+
+	client.From("/entries/create").Post("/entries", entryForm(account, "Provision courses", "300", &budget, nil)).
+		AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"account_id": account.ID, "name": "Provision courses", "amount": 30000, "budget_id": budget.ID})
+
+	client.Get("/entries").AssertOK().
+		AssertSeeInOrder("<span>Provision courses</span>", "<span>Boulangerie</span>")
+	unflagged, err := db.Table("entries").WhereJSONLength("flags", "=", 0).Count(client.Context())
+	if err != nil || unflagged != 2 {
+		t.Fatalf("entries without flag = %d, %v; want 2", unflagged, err)
+	}
+}
+
+func TestAnEntryNeedsAnActiveAccountANameAnAmountOtherThanZeroAndAnActiveBudget(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Enabled = false })
+	disabled := client.Create(factories.Budget, func(budget *models.Budget) { budget.Enabled = false })
+	for _, tc := range []struct {
+		account, name, amount, budget, field, message string
+	}{
+		{"", "Courses", "-10", "", "account", "Le choix sélectionné est invalide."},
+		{fmt.Sprint(closed.ID), "Courses", "-10", "", "account", "Le choix sélectionné est invalide."},
+		{"999", "Courses", "-10", "", "account", "Le choix sélectionné est invalide."},
+		{fmt.Sprint(account.ID), "", "-10", "", "name", "Cette valeur ne doit pas être vide."},
+		{fmt.Sprint(account.ID), strings.Repeat("a", 256), "-10", "", "name", "Cette chaîne est trop longue. Elle doit avoir au maximum 255 caractères."},
+		{fmt.Sprint(account.ID), "Courses", "0", "", "amount", "Cette valeur ne doit pas être égale à 0."},
+		{fmt.Sprint(account.ID), "Courses", "-0.00", "", "amount", "Cette valeur ne doit pas être égale à 0."},
+		{fmt.Sprint(account.ID), "Courses", "-12.345", "", "amount", "Veuillez saisir un montant valide."},
+		{fmt.Sprint(account.ID), "Courses", "-10", fmt.Sprint(disabled.ID), "budget", "Le choix sélectionné est invalide."},
+		{fmt.Sprint(account.ID), "Courses", "-10", "999", "budget", "Le choix sélectionné est invalide."},
+	} {
+		client.From("/entries/create").
+			Post("/entries", url.Values{"account": {tc.account}, "name": {tc.name}, "amount": {tc.amount}, "budget": {tc.budget}}).
+			AssertRedirectBackWithErrors(tc.field).
+			AssertSee(tc.message).
+			AssertSee(`id="amount" name="amount" value="` + tc.amount + `" required`)
+	}
+
+	client.AssertDatabaseCount("entries", 0)
+	// 255 accented characters are 255 characters.
+	client.From("/entries/create").Post("/entries", url.Values{"account": {fmt.Sprint(account.ID)}, "name": {strings.Repeat("é", 255)}, "amount": {"-10"}}).
+		AssertRedirectToRoute("entries.index")
+}
+
+func TestAnEntryDrawsOnAnAssignmentOfItsAccountWithinItsBalance(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	assignment := funding(client, account, "Vacances", 10000)
+	enter := func(name, amount string) *webtest.Response {
+		return client.From("/entries/create").Post("/entries", entryForm(account, name, amount, nil, &assignment))
+	}
+
+	enter("Trop", "-200").AssertRedirectBackWithErrors("amount").
+		AssertSee("Le montant de l&#39;affectation doit être inférieur ou égal au montant restant de l&#39;affectation : 100.00 €.").
+		AssertSee(fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Vacances</option>`, assignment.ID))
+	enter("Hôtel", "-50").AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"name": "Hôtel", "amount": -5000, "assignment_id": assignment.ID})
+	enter("Train", "-50").AssertRedirectToRoute("entries.index")
+	enter("Un centime", "-0.01").AssertRedirectBackWithErrors("amount").
+		AssertSee("montant restant de l&#39;affectation : 0.00 €.")
+	// A positive entry adds to the assignment.
+	enter("Remboursement", "20").AssertRedirectToRoute("entries.index")
+	enter("Taxi", "-20").AssertRedirectToRoute("entries.index")
+
+	client.AssertDatabaseCount("entries", 4)
+	client.AssertDatabaseMissing("entries", db.Values{"name": "Trop"})
+}
+
+func TestAnEntryDrawsOnNoOtherAccountsAssignmentAndNotForAProvision(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	other := funding(client, client.Create(factories.Account), "Ailleurs", 100000)
+	assignment := funding(client, account, "Vacances", 100000)
+	budget := client.Create(factories.Budget)
+
+	client.From("/entries/create").Post("/entries", entryForm(account, "Hôtel", "-50", nil, &other)).
+		AssertRedirectBackWithErrors("assignment").
+		AssertSee("Le choix sélectionné est invalide.").
+		AssertDontSee("montant restant")
+	client.From("/entries/create").Post("/entries", with(entryForm(account, "Hôtel", "-50", nil, nil), "assignment", "999")).
+		AssertRedirectBackWithErrors("assignment").
+		AssertSee("Le choix sélectionné est invalide.")
+	client.From("/entries/create").Post("/entries", entryForm(account, "Hôtel", "-50", &budget, &assignment)).
+		AssertRedirectBackWithErrors("assignment").
+		AssertSee("Une affectation ne peut être utilisée que pour une entrée sans budget.")
+
+	client.AssertDatabaseCount("entries", 0)
+}
+
+func TestAnEntryIsChanged(t *testing.T) {
+	client := tests.New(t)
+	livretA := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	ldds := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	budget := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Courses" })
+	at := time.Date(2025, time.September, 9, 18, 39, 0, 0, time.UTC)
+	entry := client.Create(factories.Entry.For("account", livretA), func(entry *models.Entry) {
+		entry.Name, entry.Amount, entry.BudgetID, entry.CreatedAt = "Boulangerie", -1250, &budget.ID, at
+	})
+	edit, update := fmt.Sprintf("/entries/%d/edit", entry.ID), fmt.Sprintf("/entries/%d", entry.ID)
+
+	client.Get(edit).AssertOK().AssertViewIs("entries.form").
+		AssertSee(`<p class="text-muted text-sm leading-4">Boulangerie</p>`).
+		AssertSee(fmt.Sprintf(`action="http://example.com/entries/%d"`, entry.ID)).
+		AssertSee(`<input type="hidden" name="_method" value="PUT">`).
+		AssertSeeInOrder(
+			`<select id="account" name="account" required`+"\n",
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Livret A</option>`, livretA.ID),
+			`value="Boulangerie"`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Courses</option>`, budget.ID),
+			`<input type="number" step="0.01" id="amount" name="amount" value="-12.50" required`,
+		).
+		AssertDontSee(`hx-target="#assignment-field"`).
+		AssertDontSee("Affectation à utiliser")
+
+	client.From(edit).Post(update, with(entryForm(ldds, "Boulangerie du coin", "-13", nil, nil), "_method", "PUT")).
+		AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "account_id": ldds.ID, "name": "Boulangerie du coin", "amount": -1300, "budget_id": nil})
+	changed, err := model.Find[models.Entry](client.Context(), entry.ID)
+	if err != nil || !changed.CreatedAt.Equal(at) {
+		t.Fatalf("created_at = %v, %v; want %v, its date kept", changed.CreatedAt, err, at)
+	}
+
+	client.From(edit).Post(update, with(entryForm(ldds, "", "0", nil, nil), "_method", "PUT")).
+		AssertRedirectBackWithErrors("name", "amount").
+		AssertSee(`<p class="text-muted text-sm leading-4">Boulangerie du coin</p>`)
+}
+
+func TestAChangedEntryKeepsItsAssignmentWithinItsBalance(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	assignment := funding(client, account, "Vacances", 100000)
+	other := funding(client, account, "Voiture", 100000)
+	entry := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+		entry.Name, entry.Amount, entry.AssignmentID = "Hôtel", -15000, &assignment.ID
+	})
+	edit, update := fmt.Sprintf("/entries/%d/edit", entry.ID), fmt.Sprintf("/entries/%d", entry.ID)
+
+	// The stored -150 leaves the balance of 850 first: up to -1 000.
+	client.From(edit).Post(update, with(entryForm(account, "Hôtel", "-1000.01", nil, nil), "_method", "PUT")).
+		AssertRedirectBackWithErrors("amount").
+		AssertSee("montant restant de l&#39;affectation : 1 000.00 €.")
+	client.From(edit).Post(update, with(entryForm(account, "Hôtel", "-400", nil, &other), "_method", "PUT")).
+		AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "amount": -40000, "assignment_id": assignment.ID})
+	client.Get("/assignments").AssertOK().
+		AssertSeeInOrder("Vacances", `<span class="text-success">600.00 €</span>`, "Voiture", `<span class="text-success">1 000.00 €</span>`)
+}
+
+func TestALinkedEntryTakesNoBudgetAndStaysOnItsAccount(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	another := client.Create(factories.Account)
+	budget := client.Create(factories.Budget)
+	assignment := funding(client, account, "Vacances", 100000)
+	linked := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+		entry.Name, entry.Amount, entry.AssignmentID = "Hôtel", -15000, &assignment.ID
+	})
+	free := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) { entry.Name, entry.Amount = "Courses", -5000 })
+	change := func(entry models.Entry, form url.Values) *webtest.Response {
+		return client.From(fmt.Sprintf("/entries/%d/edit", entry.ID)).Post(fmt.Sprintf("/entries/%d", entry.ID), with(form, "_method", "PUT"))
+	}
+
+	change(linked, entryForm(account, "Hôtel", "-150", &budget, nil)).
+		AssertRedirectBackWithErrors("budget").
+		AssertSee("Une affectation ne peut être utilisée que pour une entrée sans budget.")
+	change(linked, entryForm(another, "Hôtel", "-150", nil, nil)).
+		AssertRedirectBackWithErrors("account").
+		AssertSee("L&#39;affectation doit appartenir au compte sélectionné.")
+	client.AssertDatabaseHas("entries", db.Values{"id": linked.ID, "account_id": account.ID, "budget_id": nil})
+
+	change(free, entryForm(another, "Courses", "-50", &budget, nil)).AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"id": free.ID, "account_id": another.ID, "budget_id": budget.ID})
+}
+
+func TestAFlaggedEntryIsNotChanged(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	entry := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+		entry.Name, entry.Amount, entry.Flags.V = "Équilibrage", -5000, models.EntryFlags{models.FlagBalance}
+	})
+
+	client.Get(fmt.Sprintf("/entries/%d/edit", entry.ID)).AssertForbidden().
+		AssertSee("Une entrée étiquetée ne peut être ni modifiée ni supprimée.")
+	client.Post(fmt.Sprintf("/entries/%d", entry.ID), with(entryForm(account, "Changée", "-10", nil, nil), "_method", "PUT")).
+		AssertForbidden()
+	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "name": "Équilibrage", "amount": -5000})
+}
+
+func TestAnUnknownEntryIsNotFound(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+
+	client.Get("/entries/999/edit").AssertNotFound()
+	client.Get("/entries/abc/edit").AssertNotFound()
+	client.Post("/entries/999", with(entryForm(account, "Courses", "-10", nil, nil), "_method", "PUT")).AssertNotFound()
+	client.AssertDatabaseCount("entries", 0)
 }

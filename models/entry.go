@@ -30,6 +30,12 @@ func (e Entry) IsForecast() bool {
 	return e.BudgetID != nil
 }
 
+// CanManage reports whether the user may change or remove the entry: not when the application made it, which a flag
+// marks (pyxis's EntryVoter, every flag being non-editable).
+func (e Entry) CanManage() bool {
+	return len(e.Flags.V) == 0
+}
+
 // EntryFlag marks an entry made by the application.
 type EntryFlag string
 
