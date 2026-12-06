@@ -4,6 +4,21 @@ R&D rewrite of [pyxis](https://github.com/JAGFx/pyxis), a mobile-first personal 
 
 The dev journal carries the whole rewrite: spec, plan, decisions, progress. Start there: [docs/features/rewrite/laravel-go.md](docs/features/rewrite/laravel-go.md).
 
+## Where it stands
+
+2026-12-06: the base is done, no pyxis feature yet; the journal's plan has the detail.
+
+| Part | State |
+|---|---|
+| Dev environment | Docker, `make init` then `make up`, Go rebuilt and views reloaded on save |
+| Production image | Self-sufficient (waits for MySQL, dumps, migrates), the scheduler in a second container, `docker/compose.prod.yaml` |
+| CI | `make ci` locally; the GitHub workflow is written, it runs once the repository exists |
+| CQS bus | `cqs.Dispatch` and `cqs.Ask`: validation, a transaction for commands, logs |
+| Data model | pyxis's seven tables, their models and factories |
+| Interface | pyxis's layout and theme, the menu and its navigation, French error pages, htmx and Stimulus |
+
+Next: the domains, from accounts (step 2.1). Until then the app shows an empty « Statistiques » home page, its menu and its error pages.
+
 ## Requirements
 
 Docker with Compose, and `make`. Go, Node and the `laravel` CLI run in containers; nothing else is installed on the machine.
@@ -15,6 +30,8 @@ make init
 ```
 
 It builds the dev image, installs the npm dependencies, creates `.env` with an application key, runs the migrations on MySQL, then starts the app. Open http://localhost:8000.
+
+The interface is mobile first, as pyxis: in a desktop browser, open the developer tools' device toolbar (F12, then Ctrl+Shift+M) at a phone width. The logo at the bottom opens the navigation; any unknown URL shows the 404 page. The styles and scripts come from Vite's dev server on port 5173, which `make up` starts with the app: a page without style means it is not running (`make logs`).
 
 `make init` runs once; afterwards:
 
