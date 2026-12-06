@@ -8,8 +8,21 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-start"}}
+{{template "components.button" (dict "Icon" "search" "Label" "Chercher" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action" "data-action" "search-form#toggle"))}}
+{{end}}
+
 {{define "menu-end"}}
-{{template "components.button" (dict "Href" (route "assignments.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{template "components.button" (dict "Href" (route "assignments.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action"))}}
+{{end}}
+
+{{define "menu-search"}}
+{{template "components.search-panel" (dict "Action" (route "assignments.index") "Target" "#assignments" "Content" (render "search" .))}}
+{{end}}
+
+{{define "search"}}
+{{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Placeholder" "Tout" "Value" .Search.AccountValue "Options" .AccountOptions)}}
+{{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Value" .Search.Name)}}
 {{end}}
 
 {{define "list"}}

@@ -3,6 +3,10 @@ import Tooltip from 'flowbite/lib/esm/components/tooltip';
 import type { TooltipInterface } from 'flowbite/lib/esm/components/tooltip/interface';
 import type { TooltipOptions } from 'flowbite/lib/esm/components/tooltip/types';
 
+// Each tooltip registers with Flowbite under an id of its own: when htmx swaps an element, the new tooltip connects
+// before the old one leaves, and under their shared element id the old one would unregister the new one.
+let made = 0;
+
 // A click shows Flowbite's tooltip. It is made when its element connects and destroyed when it leaves, so an element
 // swapped by htmx brings its own; Flowbite's own initialization, on page load only, is not imported.
 export default class TooltipController extends Controller<HTMLElement> {
@@ -15,10 +19,13 @@ export default class TooltipController extends Controller<HTMLElement> {
     private tooltip: TooltipInterface | undefined;
 
     connect(): void {
-        this.tooltip = new Tooltip(this.tipTarget, this.element, {
-            placement: this.placementValue,
-            triggerType: 'click',
-        });
+        made += 1;
+        this.tooltip = new Tooltip(
+            this.tipTarget,
+            this.element,
+            { placement: this.placementValue, triggerType: 'click' },
+            { id: `${this.tipTarget.id}-${made}`, override: false },
+        );
     }
 
     disconnect(): void {

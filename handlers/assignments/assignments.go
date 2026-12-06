@@ -13,6 +13,28 @@ import (
 
 type index struct {
 	Assignments []models.Assignment
+	Accounts    []models.Account
+	Search      search
+}
+
+// search is the list's search form, from the query string: Account is an account's id, 0 for all.
+type search struct {
+	Account int64  `json:"account"`
+	Name    string `json:"name"`
+}
+
+// AccountOptions are the active accounts to search the assignments of, by name.
+func (i index) AccountOptions() []option {
+	return accountOptions(i.Accounts)
+}
+
+// AccountValue is the value of the search's Compte field: blank for all.
+func (s search) AccountValue() string {
+	if s.Account == 0 {
+		return ""
+	}
+
+	return strconv.FormatInt(s.Account, 10)
 }
 
 type form struct {
@@ -28,8 +50,12 @@ type option struct {
 
 // AccountOptions are the active accounts the assignment may sit on, by name.
 func (f form) AccountOptions() []option {
-	options := make([]option, len(f.Accounts))
-	for i, account := range f.Accounts {
+	return accountOptions(f.Accounts)
+}
+
+func accountOptions(accounts []models.Account) []option {
+	options := make([]option, len(accounts))
+	for i, account := range accounts {
 		options[i] = option{Value: strconv.FormatInt(account.ID, 10), Label: account.Name}
 	}
 
@@ -60,12 +86,23 @@ func (f form) Target() string {
 }
 
 func Index(r *web.Request) *web.Response {
-	assignments, err := cqs.Ask(r, actions.FindAssignments{})
+	var search search
+	if err := r.QueryInto(&search); err != nil {
+		return web.Fail(err)
+	}
+	assignments, err := cqs.Ask(r, actions.FindAssignments{AccountID: search.Account, Name: search.Name})
+	if err != nil {
+		return web.Fail(err)
+	}
+	if r.Header.Get("HX-Request") != "" {
+		return web.View("assignments.index", index{Assignments: assignments}).Fragment("list").WithHeader("Vary", "HX-Request")
+	}
+	accounts, err := activeAccounts(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.View("assignments.index", index{Assignments: assignments})
+	return web.View("assignments.index", index{Assignments: assignments, Accounts: accounts, Search: search}).WithHeader("Vary", "HX-Request")
 }
 
 func Create(r *web.Request) *web.Response {
@@ -116,13 +153,19 @@ func Update(r *web.Request) *web.Response {
 
 // edit shows the form of the assignment, with the active accounts to choose from.
 func edit(r *web.Request, assignment models.Assignment) *web.Response {
-	enabled := true
-	accounts, err := cqs.Ask(r, actions.FindAccounts{Enabled: &enabled})
+	accounts, err := activeAccounts(r)
 	if err != nil {
 		return web.Fail(err)
 	}
 
 	return web.View("assignments.form", form{Assignment: assignment, Accounts: accounts})
+}
+
+// activeAccounts are the accounts the account fields offer, by name.
+func activeAccounts(r *web.Request) ([]models.Account, error) {
+	enabled := true
+
+	return cqs.Ask(r, actions.FindAccounts{Enabled: &enabled})
 }
 
 // Destroy answers htmx with nothing, the item removing itself, and a plain request with the list.

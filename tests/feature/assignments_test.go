@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"testing"
 
 	"go.laravel.com/db"
@@ -62,7 +63,7 @@ func TestTheAssignmentsListShowsCompletedOnceTheTargetIsReached(t *testing.T) {
 			fmt.Sprintf(`<li id="assignment-%d">`, reached.ID), `<span class="leading-3.5">Complet</span>`,
 			fmt.Sprintf(`<li id="assignment-%d">`, exceeded.ID), `<span class="leading-3.5">Complet</span>`,
 		).
-		AssertDontSee("%")
+		AssertDontSee("%</span>")
 }
 
 func TestTheAssignmentsListShowsNoProgressWithoutTarget(t *testing.T) {
@@ -73,7 +74,7 @@ func TestTheAssignmentsListShowsNoProgressWithoutTarget(t *testing.T) {
 
 	client.Get("/assignments").AssertOK().
 		AssertSee(`<span class="text-success">1 600.00 €</span>`).
-		AssertDontSee("%").
+		AssertDontSee("%</span>").
 		AssertDontSee(" / ").
 		AssertDontSee("progress-tooltip")
 }
@@ -129,7 +130,7 @@ func TestTheAssignmentsListLinksToTheNewAssignmentFormAndToEachAssignmentActions
 	assignment := client.Create(factories.Assignment, func(assignment *models.Assignment) { assignment.Name = "Vacances" })
 
 	client.Get("/assignments").AssertOK().
-		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/assignments/create">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/assignments/create">`).
 		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="assignment-%d-actions"`, assignment.ID)).
 		AssertSeeInOrder(
 			fmt.Sprintf(`<div id="assignment-%d-actions" data-controller="overlay"`, assignment.ID),
@@ -357,4 +358,86 @@ func TestAnUnknownAssignmentIsNotRemoved(t *testing.T) {
 
 	client.WithHeader("HX-Request", "true").Delete("/assignments/999").AssertNotFound()
 	client.Delete("/assignments/abc").AssertNotFound()
+}
+
+func TestTheAssignmentsAreSearchedByAccountAndName(t *testing.T) {
+	client := tests.New(t)
+	livretA, ldds := funded(client, "Livret A", 0), funded(client, "LDDS", 0)
+	for account, names := range map[*models.Account][]string{
+		&livretA: {"Vacances", "Taux 100%", "Impôts_locaux"},
+		&ldds:    {"Vacances d'hiver", "Taux 1000", "Impôts locaux"},
+	} {
+		for _, name := range names {
+			client.Create(factories.Assignment.For("account", *account), func(assignment *models.Assignment) { assignment.Name = name })
+		}
+	}
+	all := []string{"Impôts locaux", "Impôts_locaux", "Taux 100%", "Taux 1000", "Vacances", "Vacances d'hiver"}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", all},
+		{fmt.Sprintf("?account=%d", livretA.ID), []string{"Impôts_locaux", "Taux 100%", "Vacances"}},
+		{fmt.Sprintf("?account=%d&name=", ldds.ID), []string{"Impôts locaux", "Taux 1000", "Vacances d'hiver"}},
+		{"?account=&name=VACANCES", []string{"Vacances", "Vacances d'hiver"}},
+		{fmt.Sprintf("?account=%d&name=vacances", ldds.ID), []string{"Vacances d'hiver"}},
+		{"?name=100%25", []string{"Taux 100%"}},
+		{"?name=s_l", []string{"Impôts_locaux"}},
+		{"?account=abc", all},
+		{"?account=999", nil},
+		{"?name=Voiture", nil},
+	} {
+		client.Get("/assignments"+search.query).AssertOK().
+			AssertViewWhere("Assignments", func(assignments []models.Assignment) bool {
+				var names []string
+				for _, assignment := range assignments {
+					names = append(names, assignment.Name)
+				}
+				if !slices.Equal(names, search.want) {
+					t.Errorf("/assignments%s listed %q, want %q", search.query, names, search.want)
+				}
+				return true
+			})
+	}
+}
+
+func TestTheAssignmentsSearchFormShowsTheSearchOfThePage(t *testing.T) {
+	client := tests.New(t)
+	livretA, ldds := funded(client, "Livret A", 0), funded(client, "LDDS", 0)
+	client.Create(factories.Account, func(account *models.Account) { account.Name, account.Enabled = "Compte clos", false })
+
+	client.Get("/assignments").AssertOK().
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#toggle" data-menu-action data-search-form-target="action" type="button">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/assignments/create">`).
+		AssertSee(`<form method="GET" action="http://example.com/assignments" hx-get="http://example.com/assignments" hx-target="#assignments" hx-swap="outerHTML" hx-push-url="true"`).
+		AssertSeeInOrder(
+			`<span>Compte</span>`,
+			`<select id="account" name="account"`+"\n",
+			`<option value="" class="text-white/30">Tout</option>`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">LDDS</option>`, ldds.ID),
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Livret A</option>`, livretA.ID),
+			"</select>",
+			`<span>Nom</span>`, "Retour", "Chercher",
+		).
+		AssertDontSee("Compte clos").
+		AssertDontSee("selected")
+
+	client.Get(fmt.Sprintf("/assignments?account=%d&name=vac", livretA.ID)).AssertOK().
+		AssertSee(fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Livret A</option>`, livretA.ID)).
+		AssertSee(`<input type="text" id="name" name="name" value="vac"`)
+}
+
+func TestAnHtmxSearchOfAssignmentsAnswersTheListAlone(t *testing.T) {
+	client := tests.New(t)
+	client.Create(factories.Assignment, func(assignment *models.Assignment) { assignment.Name = "Vacances" })
+
+	client.WithHeader("HX-Request", "true").Get("/assignments?name=vac").AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(`<ul id="assignments"`).
+		AssertSee("Vacances").
+		AssertDontSee("<html").
+		AssertDontSee(`data-search-form-target="panel"`)
+
+	client.Get("/assignments").AssertHeader("Vary", "HX-Request").AssertSee("<html")
 }
