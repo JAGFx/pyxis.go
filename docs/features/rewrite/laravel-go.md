@@ -2,22 +2,22 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 1.1a–1.1c done: the skeleton runs on MySQL 8.2 in Docker (`make init`). Next: 1.1d (README, CLAUDE.md). Blocked: nothing.
+> **Status (2026-12-06):** Step 1.1 done: the skeleton runs on MySQL 8.2 in Docker (`make init`), README and CLAUDE.md written. Next: step 1.2, the self-sufficient production image. Blocked: nothing (Q16 before 1.5).
 
 ## Plan
 
 | #   | Step | Depends on | Status | Waiting for |
 |-----|------|------------|--------|-------------|
 | 1   | **Socle** | | | |
-| 1.1 | L'appli Laravel Go tourne en local, dans Docker | — | Validated | |
+| 1.1 | L'appli Laravel Go tourne en local, dans Docker | — | Done | |
 | 1.1a | Une image de dev contient Go, Node et l'outil `laravel` | — | Done | |
 | 1.1b | Le squelette Laravel Go est généré tel quel | 1.1a | Done | |
 | 1.1c | L'appli tourne sur MySQL avec docker compose | 1.1b | Done | |
-| 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | To do | |
+| 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | Done | |
 | 1.2 | Une image de production autosuffisante se construit | 1.1 | To do | |
 | 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
-| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
+| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | Q16 |
 | 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
 | 2   | **Domaines** | | | |
 | 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
@@ -47,7 +47,9 @@ Priority: P1 changes the design or the scope, to ask first; P2 needed before its
 
 | #   | Prio | Question | To | Step |
 |-----|------|----------|----|------|
-| —   |      |          |    |      |
+| Q16 | P2 | Le squelette range les opérations métier dans `actions/` (un seul package, un fichier par domaine), les value objects et enums dans `support/`, les règles de validation réutilisées dans `rules/`. a) on suit cette convention : commandes, requêtes et leurs traitements dans `actions/` (`actions/entries.go`…), le bus dans `cqs/` (proposé) ; b) on garde `domain/<domaine>/` comme validé. | Lead | 1.5 |
+
+- *Q16: found in the generated `writing-laravel-go-apps` skill (2026-12-06). (a) follows the docs and removes any import cycle between domains (a transfer dispatches entry commands from the same package), at the cost of one large package split by file; (b) keeps pyxis's per-domain folders. Revises §7 *Laravel layout with a CQS domain layer* if (a). Needed before 1.5; 1.2 to 1.4 do not depend on it.*
 
 ---
 

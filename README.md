@@ -1,34 +1,42 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Pyxis, in Laravel for Go
 
-## About Laravel
+R&D rewrite of [pyxis](https://github.com/JAGFx/pyxis), a mobile-first personal savings app written with Symfony, in Go with [Laravel for Go](https://laravel.com/go/docs) (beta), keeping pyxis's CQS architecture.
 
-Laravel for Go is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+The dev journal carries the whole rewrite: spec, plan, decisions, progress. Start there: [docs/features/rewrite/laravel-go.md](docs/features/rewrite/laravel-go.md).
 
-- [Simple, fast routing engine](https://laravel.com/go/docs/routing).
-- Expressive [request validation](https://laravel.com/go/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/go/docs/session) and [cache](https://laravel.com/go/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/go/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/go/docs/migrations).
-- [Robust background job processing](https://laravel.com/go/docs/queues).
-- [Concurrent task management](https://laravel.com/go/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/go/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/go/docs/broadcasting).
-- Modern full-stack frontend integration with [Inertia](https://laravel.com/go/docs/inertia).
+## Requirements
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Docker with Compose, and `make`. Go, Node and the `laravel` CLI run in containers; nothing else is installed on the machine.
 
-## Learning Laravel
+## Getting started
 
-Laravel for Go has extensive and thorough [documentation](https://laravel.com/go/docs), making it a breeze to get started with the framework. If you're new to Laravel for Go, start with the [installation guide](https://laravel.com/go/docs/installation).
+```shell
+make init
+```
 
-## Code of Conduct
+It builds the dev image, installs the npm dependencies, creates `.env` with an application key, runs the migrations on MySQL, then starts the app. Open http://localhost:8000.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+`make init` runs once; afterwards:
 
-## Security Vulnerabilities
+| Command | What it does |
+|---|---|
+| `make up` / `make down` | Start / stop the app and the database |
+| `make logs` | Follow the app logs (server, queue worker, Vite) |
+| `make migrate` | Run the migrations |
+| `make test` | Run the test suite |
+| `make lint` | `gofmt` and `go vet` |
+| `make shell` | A shell in the app container |
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Saving a `.go` file rebuilds and restarts the server; frontend changes hot-reload through Vite.
 
-## License
+## Running commands
 
-Laravel for Go is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+`bin/laravel`, `bin/go` and `bin/npm` run `laravel`, `go` and `npm` in the app container, so the framework docs' commands work as written with the `bin/` prefix:
+
+```shell
+bin/laravel route:list
+bin/go test ./tests/feature -run Welcome
+bin/npm run build
+```
+
+The database is published on host port 3307 (`DB_PORT` to change it), user `root`, password `pyxis`, database `pyxis`.
