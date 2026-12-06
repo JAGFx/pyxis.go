@@ -22,6 +22,7 @@ var icons = map[string]string{
 	"back":           "fa-solid fa-arrow-left-long",
 	"remove":         "fa-solid fa-trash-can",
 	"see_balance":    "fa-solid fa-scale-balanced",
+	"target":         "fa-solid fa-bullseye",
 	"error":          "fa-solid fa-triangle-exclamation",
 }
 

@@ -1,0 +1,52 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Affectations"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "assignment" "Label" "Affectations")}}
+
+{{template "list" .}}
+{{end}}
+
+{{define "list"}}
+<ul id="assignments" class="space-y-2 flex flex-col">
+    {{range .Assignments}}
+        {{template "item" .}}
+    {{else}}
+        <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+    {{end}}
+</ul>
+{{end}}
+
+{{define "item"}}
+<li id="assignment-{{.ID}}">
+    {{template "card" .}}
+</li>
+{{end}}
+
+{{define "card"}}
+{{template "components.list-item" (dict "Content" (render "assignment" .) "Detail" (render "detail" .))}}
+{{end}}
+
+{{define "assignment"}}
+<div class="flex justify-between items-center">
+    <span>{{.Name}}</span>
+</div>
+{{end}}
+
+{{define "detail"}}
+<div>
+    {{template "components.amount" (dict "Amount" .Balance)}}
+    {{- with .Target}}
+    <small class="text-muted font-light">/ {{currency . false}}</small>
+    {{- end}}
+</div>
+<div class="space-x-2">
+    {{template "components.entity-value-item" (dict "ID" (printf "assignment-%d-account-tooltip" .ID) "Icon" "account" "Label" "Compte" "Content" .Account.Name)}}
+    {{- if .TargetProgress}}
+    {{template "components.entity-value-item" (dict "ID" (printf "assignment-%d-progress-tooltip" .ID) "Icon" "target" "Label" "Progression vers l'objectif" "Content" (render "progress" .))}}
+    {{- end}}
+</div>
+{{end}}
+
+{{define "progress"}}{{if .TargetCompleted}}Complet{{else}}{{percent .TargetProgress}}{{end}}{{end}}

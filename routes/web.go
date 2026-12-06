@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/accounts"
+	"app/handlers/assignments"
 	"app/handlers/budgetcashflows"
 	"app/handlers/budgets"
 	"app/handlers/disabledaccounts"
@@ -38,6 +39,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Post("/budgets/{budget}/disabled", disabledbudgets.Store).Name("budgets.disabled.store")
 	route.Delete("/budgets/{budget}/disabled", disabledbudgets.Destroy).Name("budgets.disabled.destroy")
 	route.Get("/budgets/{budget}/cash-flows", budgetcashflows.Index).Name("budgets.cash-flows.index")
+
+	route.Resource("assignments", routing.Resource{
+		Index: assignments.Index,
+	})
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

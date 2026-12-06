@@ -40,7 +40,7 @@ func Options() laravel.Options {
 			Errors: func(status int) head.Head { return head.Head{Title: resources.ErrorTitle(status)} },
 		},
 		ViewFuncs: func(context.Context) template.FuncMap {
-			return template.FuncMap{"icon": resources.Icon, "currency": resources.Currency, "errorTitle": resources.ErrorTitle}
+			return template.FuncMap{"icon": resources.Icon, "currency": resources.Currency, "percent": resources.Percent, "errorTitle": resources.ErrorTitle}
 		},
 
 		Drivers:    []db.Driver{mysql.Driver},
