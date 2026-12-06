@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Step 1.2 done: the production image serves the app and, started on `schedule:work`, runs the scheduled tasks; `docker/compose.prod.yaml` runs both as on the server. Next: step 1.3, the CI. Blocked: nothing.
+> **Status (2026-12-06):** 1.3a done: `make ci` runs lint, tests, the image and its smoke test. Next: 1.3b (the GitHub workflow, checked with `act`). Blocked: 1.3c waits for the GitHub repository.
 
 ## Plan
 
@@ -18,7 +18,10 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.2a | L'image de prod se construit | — | Done | |
 | 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | Done | |
 | 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | Done | |
-| 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
+| 1.3 | Chaque changement est vérifié par la CI | 1.2 | Validated | |
+| 1.3a | Une seule commande vérifie tout en local | — | Done | |
+| 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | To do | |
+| 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
 | 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
 | 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
@@ -238,7 +241,7 @@ A developer starts the Laravel for Go app (the generated skeleton, no pyxis feat
 - docker compose: `app` (target `dev`, sources mounted, `laravel dev`, `SERVER_HOST=0.0.0.0`, ports 8000 and 5173, Go caches in volumes) and `db` (`mysql:8.2`, volume, health check awaited by `app`). Containers run with the host UID and GID.
 - `bin/laravel`, `bin/go`, `bin/npm` relay into the container; a Makefile with `init`, `up`, `down`, `logs`, `migrate`, `test`, `lint`, `shell`.
 - `AGENTS.md` and the skills stay as generated; `CLAUDE.md` gets the project lines (the `bin/` wrappers, the journal).
-- Versions: `go.laravel.com` v0.2.0 in `go.mod`, Go 1.27.4, Node 26 (`.nvmrc`). The CLI is pinned without running the installer: the v0.5.1 release archive is downloaded and checked against the sha256 that `https://laravel.com/install.sh` embeds (2026-12-06).
+- Versions: `go.laravel.com` v0.2.0 in `go.mod`, Go 1.27.4, Node 26 (`.nvmrc`; removed in 1.3, the Dockerfile's `NODE_VERSION` being the only source). The CLI is pinned without running the installer: the v0.5.1 release archive is downloaded and checked against the sha256 that `https://laravel.com/install.sh` embeds (2026-12-06).
 - The `actions/` convention of the generated skill is read at generation; a change to §7 *Laravel layout with a CQS domain layer* is proposed before 1.5 if it fits.
 - On the way (2026-12-06): Vite listens on `0.0.0.0` with `hmr.host: 'localhost'` (`vite.config.ts`) so the browser reaches it from the host; the database is published on host port 3307 (`DB_PORT`) to live beside pyxis's 3306; `make init` runs `key:generate` (when `.env` is missing) and `migrate` before starting the app, so the queue worker never polls a missing `jobs` table.
 
@@ -273,6 +276,35 @@ Whoever runs the app starts one published image and gets the app, as with pyxis 
 - On the way (2026-12-06), 1.2b: `docker/entrypoint.sh` installed as `entrypoint` under `/sbin/tini`; pending migrations read from `migrate:status` (a status other than `ran`); the dump is written to `<file>.part` then renamed, so a failed dump is never counted in the retention; file names in UTC (`pyxis-20261206-114046.sql.gz`); a failed dump or migration stops the container before it serves. Every command of the image goes through this start, as pyxis's: a one-off command without a database runs with `--entrypoint ./app`. The MariaDB client brings the image from 42 to 88 MB.
 
 - `schedule:work` holds in production (2026-12-06, 1.2c): it ran the skeleton's hourly task at 12:00:00 UTC in its own container and stops on SIGTERM in 0.2 s; the `supercronic` fallback is not needed.
+
+**To settle**
+
+—
+
+### 1.3 Chaque changement est vérifié par la CI
+
+Every push is checked as pyxis's is: lint, tests on MySQL, and the production image built and started; the same checks run locally with one command until the GitHub repository exists. Follows 1.2 (the image to build); the release (5.1) reuses this CI.
+
+**Spec**
+
+- « Tant sur la partie CI, la partie build & déploiement, la partie archi. » (R4)
+- « dans l'idée b) pour le flow complet » (Q5)
+- « pour l'instant pas de dépôt, mais ça sera un nouveau oui » (Q6)
+- Decisions it applies: §7 *CI on GitHub runners*, *Everything in Docker*, *MySQL 8.2, as production*, *Pyxis tests rewritten in Go*, *New GitHub repository, later*.
+
+**Decided**
+
+- The same commands locally and in the CI: `make lint`, `make test`, `make ci` (lint, tests, image, smoke test); locally in the dev container, `make image` on the host's Docker.
+- Go lint: golangci-lint v2.15.0, run with `go run …@v2.15.0` (built with our Go 1.27.4, where a released binary may be built with an older Go and refuse the code); the `standard` linters, the `gofmt` and `goimports` formatters with `app` as the local prefix. It replaces `gofmt -l` and `go vet` in `make lint`.
+- Frontend lint: the skeleton's `npm run check` (`vp check`: lint, format, YAML included) and `npm run types:check`; no stylelint (§7 *CI on GitHub runners*). The two compose files reformatted.
+- Workflows: actionlint, from its official image at a pinned version, in `make lint`.
+- Tests: `go test -race ./...` on MySQL 8.2 (a service in the CI, `DATABASE_URL` in the environment, root for the `pyxis_test_N` copies).
+- Image in the CI: the production image built with buildx and the GitHub cache, not pushed (5.1); `docker/smoke-test.sh` starts it with a throwaway MySQL 8.2, waits for `/up` 200, checks `/`, shows the logs on failure, cleans up; the same script in `make ci`.
+- Workflow `.github/workflows/ci.yaml`: on every branch push (tags ignored) and `workflow_call` (5.1), as pyxis; cancel in progress per branch; `contents: read`; three parallel jobs `lint`, `test`, `image`, Go and npm caches; no `pull_request` trigger (one developer, branch pushes cover it).
+- Versions: the CI reads `GO_VERSION` and `NODE_VERSION` from the Dockerfile, their only place; `.nvmrc` removed (nothing on the host reads it).
+- Before the repository: the workflow replayed once with `act`, in a throwaway container on the host's Docker, pinned; the `image` job skips the GitHub cache under `act` if it is missing there.
+- Checks: `make ci` green, then the workflow green under `act`, and one deliberate failure of each kind caught (Go format, failing test, broken Dockerfile, badly formatted YAML).
+- On the way (2026-12-06), 1.3a: the Makefile runs Go and npm through `GO ?= bin/go` and `NPM ?= bin/npm`, so the CI runs the same targets on its runner with `GO=go NPM=npm`; the golangci-lint version lives in the Makefile (`GOLANGCI_LINT_VERSION`). `vp check` formats YAML with the skeleton's settings (4 spaces, single quotes): the compose files reindented, their resolved configuration unchanged (`docker compose config` compared). The smoke test sends its requests from inside the app container (`wget`, `Host: localhost`): no published port to collide with, no `curl` needed on the host or the runner.
 
 **To settle**
 
@@ -386,6 +418,7 @@ Not kept: a cron (supercronic) beside the server in one container; Laravel for G
 ### CI on GitHub runners (2026-12-06)
 
 Lint (`gofmt`, `go vet`, `golangci-lint`, stylelint), tests (`go test -race`, the database as a service), production image build; on GitHub's runners with the Go and npm caches. Release on `v*` tags reusing the CI (`workflow_call`), pushing to ghcr. Until the repository exists: `make ci` in the dev container, and `act` for the workflows. (E9, no objection from the user)
+Then (2026-12-06, step 1.3): no stylelint, the skeleton's `npm run check` (`vp check`) and `npm run types:check` instead; golangci-lint includes `gofmt` and `go vet`; the production image is also started against MySQL (smoke test). (the user)
 Not kept: a CI image built first and every job run inside it, as pyxis: slower, only for exact parity with dev.
 
 ### Laravel for Go pinned, generated agent files kept (2026-12-06)
@@ -414,6 +447,7 @@ Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, whic
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.3a: Checks (2026-12-06): `make ci` green in about 30 s with the image cached (golangci-lint 0 issues, `vp check` and `tsc` green, tests with `-race`, image, smoke test). Deliberate failures, each reverted: imports badly grouped (goimports) and a badly formatted line (gofmt) fail `make lint`; a failing test fails `make test`; a double-quoted YAML value fails `make lint` (`vp check`); a wrong npm script fails `make image`; an entrypoint exiting before the server fails `make smoke` (« the app stopped », with the logs); no container nor network left by the smoke test.
 - 1.2c: Feature: the skeleton's tests still green with `TRUSTED_PROXIES` read at start; `make lint` green. Checks (2026-12-06) with `docker/compose.prod.yaml` on the rebuilt image: database, then app (dump, 3 migrations, healthy), then scheduler; `/` 200 on port 8080; the dump in the named volume, owned by the image's user; `schedule:list` shows `inspire` at the next hour and `schedule:work` ran it at 12:00:00 UTC (14 ms); `docker stop` of the scheduler in 0.2 s, exit 0. Trusted proxies: with `X-Forwarded-Proto: https`, the session cookie is `Secure` only when `TRUSTED_PROXIES` lists the caller (`127.0.0.1`), not when unset; `TRUSTED_PROXIES=not-an-ip` stops the app (« isn't an IP address or network »).
 - 1.2b: Checks (2026-12-06), on a throwaway MySQL 8.2 with a non-root user whose password needs encoding (`p@ss:w/rd%`, given as `p%40ss%3Aw%2Frd%25`): started together with the database, the app waits (about 20 s, the reason shown every fifth attempt), dumps, runs the 3 migrations, serves `/up`; restarted, « No migration to run » and no dump; one migration made pending (its tables dropped, its row deleted) with 3 older dumps and `BACKUP_RETENTION=2`: dump with the existing tables and rows, migration run, 2 dumps left; `RUN_MIGRATIONS=0`: no dump, the migration still pending; wrong password: « Access denied » shown, waits; `BACKUP_DIR` not writable: exits 1 before migrating; a migration in conflict: exits 1; `docker stop` under tini in 0.2 s, exit 0. shellcheck clean (it caught a `pipefail` race on `grep -q`, fixed).
 - 1.2a: Checks (2026-12-06), no Go test (no app code): `make image` builds in about 30 s from scratch, under 3 s cached; image 41.8 MB (binary 31 MB, `public/` 0.7 MB), labels set, runs as uid 10001. Started against the dev database with `APP_KEY`, `APP_URL`, `DATABASE_URL` only: `/up` and `/` 200, the five compiled assets and the favicon 200, no reference to the Vite dev server, a request for another host than `APP_URL`'s answered 400, no error in the logs; `docker stop` returns in under a second (the binary is PID 1 and handles SIGTERM).

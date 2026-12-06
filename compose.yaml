@@ -1,43 +1,43 @@
 name: pyxis-go
 
 services:
-  app:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-      target: dev
-    image: pyxis-go:dev
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    command: laravel dev
-    environment:
-      SERVER_HOST: 0.0.0.0
-    volumes:
-      - ./:/app
-      - go-mod:/go/pkg/mod
-      - go-build:/home/dev/.cache/go-build
-    ports:
-      - "8000:8000"
-      - "5173:5173"
-    depends_on:
-      db:
-        condition: service_healthy
+    app:
+        build:
+            context: .
+            dockerfile: docker/Dockerfile
+            target: dev
+        image: pyxis-go:dev
+        user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+        command: laravel dev
+        environment:
+            SERVER_HOST: 0.0.0.0
+        volumes:
+            - ./:/app
+            - go-mod:/go/pkg/mod
+            - go-build:/home/dev/.cache/go-build
+        ports:
+            - '8000:8000'
+            - '5173:5173'
+        depends_on:
+            db:
+                condition: service_healthy
 
-  db:
-    image: mysql:8.2
-    environment:
-      MYSQL_ROOT_PASSWORD: pyxis
-      MYSQL_DATABASE: pyxis
-    volumes:
-      - db-data:/var/lib/mysql
-    ports:
-      - "${DB_PORT:-3307}:3306"
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-ppyxis", "--silent"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
+    db:
+        image: mysql:8.2
+        environment:
+            MYSQL_ROOT_PASSWORD: pyxis
+            MYSQL_DATABASE: pyxis
+        volumes:
+            - db-data:/var/lib/mysql
+        ports:
+            - '${DB_PORT:-3307}:3306'
+        healthcheck:
+            test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uroot', '-ppyxis', '--silent']
+            interval: 5s
+            timeout: 5s
+            retries: 30
 
 volumes:
-  go-mod:
-  go-build:
-  db-data:
+    go-mod:
+    go-build:
+    db-data:

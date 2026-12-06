@@ -23,10 +23,12 @@ It builds the dev image, installs the npm dependencies, creates `.env` with an a
 | `make up` / `make down` | Start / stop the app and the database |
 | `make logs` | Follow the app logs (server, queue worker, Vite) |
 | `make migrate` | Run the migrations |
-| `make test` | Run the test suite |
-| `make lint` | `gofmt` and `go vet` |
+| `make test` | Run the Go tests on MySQL, with the race detector |
+| `make lint` | golangci-lint (`gofmt`, `go vet` included), frontend lint, format and types |
 | `make shell` | A shell in the app container |
 | `make image` | Build the production image, `pyxis-go:latest` |
+| `make smoke` | Start the production image beside a throwaway MySQL and check it serves |
+| `make ci` | Everything the CI checks: lint, tests, image, smoke test |
 
 Saving a `.go` file rebuilds and restarts the server; frontend changes hot-reload through Vite.
 
