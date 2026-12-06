@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	laravel "go.laravel.com"
-	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/mysql"
@@ -17,7 +16,6 @@ import (
 	"app/database/seeders"
 	"app/jobs"
 	"app/listeners"
-	"app/models"
 	"app/resources"
 	"app/routes"
 	"app/services"
@@ -34,8 +32,6 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// In production, Traefik serves HTTPS and describes the visitor's request in X-Forwarded-* headers.
 			m.Proxies = config.ReadEnv(cfg.App.BasePath).List("TRUSTED_PROXIES")
-
-			m.Web.Append(auth.Session[models.User]{})
 
 			m.Web.Append(inertia.Middleware{
 				Share:     share,

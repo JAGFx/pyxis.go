@@ -10,13 +10,11 @@ import (
 	"time"
 
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/cqs"
-	"app/models"
 )
 
 type nameBudget struct {
@@ -208,7 +206,7 @@ func TestExpectedFailuresAreLoggedAsSkippedAndStillReturned(t *testing.T) {
 			return cqs.Skip(notDue)
 		},
 		"not found": func(ctx context.Context) error {
-			_, err := model.Find[models.User](ctx, -1)
+			_, err := db.Table("cache").WhereEq("key", "missing").Value[string](ctx, "value")
 			return err
 		},
 		"forbidden": func(ctx context.Context) error {

@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Step 1.5 done: every command and query goes through `cqs` (validation, transaction for commands, logs). Next: 1.4 (data model) or 1.6 (pages). Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** 1.4a done: the skeleton has no `User` left (table, model, auth middleware). Next: 1.4b (accounts, budgets, history, assignments). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -22,7 +22,10 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.3a | Une seule commande vérifie tout en local | — | Done | |
 | 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
 | 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
-| 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
+| 1.4 | Le modèle de données de pyxis existe en base | 1.1 | Validated | |
+| 1.4a | Le squelette n'a plus d'utilisateurs, comme pyxis | — | Done | |
+| 1.4b | Comptes, budgets, historiques et affectations existent en base | 1.4a | To do | |
+| 1.4c | Entrées et entrées périodiques existent en base, avec leurs drapeaux et leurs budgets | 1.4b | To do | |
 | 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | Done | |
 | 1.5a | Une commande et une requête vont jusqu'à leur traitement par le bus | — | Done | |
 | 1.5b | Le bus valide, ouvre une transaction pour les commandes et journalise | 1.5a | Done | |
@@ -219,7 +222,7 @@ flowchart LR
 
 - 1.1: whether `laravel dev` rebuilds Go on change; pinning the CLI version; the `actions/` convention of the generated skill.
 - 1.2: `schedule:work` holds in production (§6 1.2).
-- 1.4: how entry flags are stored (JSON column or link table).
+- 1.4: how entry flags are stored: §7 *Entry flags in a JSON column*.
 - 1.5: how a handler reaches the bus from `ctx` without an import cycle: §7 *The bus, an in-app Laravel package*.
 
 ## 6. Steps
@@ -308,6 +311,41 @@ Every push is checked as pyxis's is: lint, tests on MySQL, and the production im
 - Checks: `make ci` green, then the workflow green under `act`, and one deliberate failure of each kind caught (Go format, failing test, broken Dockerfile, badly formatted YAML).
 - On the way (2026-12-06), 1.3b: actions at their current majors (checkout, setup-go and setup-node v7, setup-buildx v4, build-push v7); actionlint 1.7.12 reads each workflow on its standard input, so it needs no mount and runs the same on the host, the runner and under `act`; the MySQL service on the fixed port `3306:3306`, `DATABASE_URL` on `127.0.0.1:3306` (first the service name under `act`, then GitHub's dynamic port: `act` supports neither, its job containers run on the host's network; the port is free on GitHub's runners); the image job skips the GitHub cache under `act` (`!env.ACT`).
 - On the way (2026-12-06), 1.3a: the Makefile runs Go and npm through `GO ?= bin/go` and `NPM ?= bin/npm`, so the CI runs the same targets on its runner with `GO=go NPM=npm`; the golangci-lint version lives in the Makefile (`GOLANGCI_LINT_VERSION`). `vp check` formats YAML with the skeleton's settings (4 spaces, single quotes): the compose files reindented, their resolved configuration unchanged (`docker compose config` compared). The smoke test sends its requests from inside the app container (`wget`, `Host: localhost`): no published port to collide with, no `curl` needed on the host or the runner.
+
+**To settle**
+
+—
+
+### 1.4 Le modèle de données de pyxis existe en base
+
+pyxis's tables exist in MySQL with their Go models: accounts, budgets and their history, assignments, entries and their flags, periodic entries and their budgets; no business behavior yet. Follows 1.1; with 1.5 and 1.6, unblocks 2.1 and every domain; the import (4.2) relies on its mapping.
+
+**Spec**
+
+- « L'objectif est de recrer le projet pyxis vers laravel go. » (R1) « si on peut suivre au mieux la doc ça serait top. » (R2)
+- Decisions it applies: §7 *Commands carry ids, explicit writes, no repositories* (a fresh migration set, Laravel table names, mapped by the import), *Amounts in integer cents*, *MySQL as the single engine* (one table change per migration), *One-shot import of pyxis data*, *No authentication*, *Laravel layout with a CQS domain layer*; §5 *Settled in their step* (entry flags).
+
+**Decided**
+
+- Mapping, from pyxis's final schema (its 26 migrations read 2026-12-06, the cents conversion `Version20261017170000` included); columns keep pyxis's names:
+
+  | pyxis | pyxis.go | Columns |
+  |---|---|---|
+  | `account` | `accounts` | `name`, `enabled` (default true), timestamps |
+  | `budget` | `budgets` | `name`, `amount`, `enabled` (default true), `read_only` (default false), timestamps |
+  | `history_budget` | `history_budgets` | `budget_id` (nullable), `date`, `relative_progress`, `amount`, `spent` (nullable); no timestamps |
+  | `assignment` | `assignments` | `account_id`, `name`, `amount`, `target` (nullable), timestamps |
+  | `entry` | `entries` | `account_id`, `budget_id` (nullable), `assignment_id` (nullable), `name`, `amount`, `flags`, timestamps |
+  | `periodic_entry` | `periodic_entries` | `account_id`, `assignment_id` (nullable), `name`, `amount` (nullable), `execution_date`, `last_execution_date` (nullable), `enabled` (default true), `disable_when_target_reached` (default false), timestamps |
+  | `periodic_entry_budget` | `budget_periodic_entry` | `periodic_entry_id`, `budget_id`: the join table, named as Laravel names it (both models, alphabetical) |
+
+- Keys and types: §7 *Laravel keys, pyxis's columns*. Amounts `Integer` (signed INT, cents) read as `int64`, the nullable ones as `*int64`; booleans with pyxis's defaults, tagged `db:",default"` (checked: a column defaulting to true can still be created false); `relative_progress` `Double` (`float64`); `history_budgets.date` `Date` (`date.Date`); `execution_date` and `last_execution_date` `Timestamp` (`time.Time`); `name` `String` (255).
+- Dates: §7 *Dates stored in UTC*. An entry's `created_at` stays its business date: pyxis filters the years and sorts on it.
+- Flags: §7 *Entry flags in a JSON column*. `EntryFlag`, a string enum in `models/entry.go` (`balance`, `transfert`, `periodic_entry`, `hidden`), in a `db.JSON[[]EntryFlag]` field. An entry without flag stores `[]`, never `null`: pyxis's « without flag » filter is `JSON_LENGTH(flags) = 0`.
+- Foreign keys as pyxis: removing an assignment unlinks its entries and periodic entries (`NullOnDelete`); removing an account removes its assignments (`CascadeOnDelete`); the join table follows the removal of either side; the other links restrict. pyxis's ORM cascade removing a budget's entries is not reproduced: no budget is ever deleted, only disabled. (deduced from the existing)
+- Content: the migrations (`laravel make:migration`, one table each), the models (fields, relationships, `EntryFlag`) and their factories. Left to their domain: business rules, queries, the computed budget status (`support/`, 2.2); demo data: 4.1.
+- The skeleton's `User` leaves (§7 *No authentication*): the `users` table out of the generated migration, never deployed, so edited in place and renamed `create_sessions_table` (the local database rebuilt once with `migrate:fresh`); the `User` model, its factory and the seeder's content; the `auth.Session` middleware; the example private channel, typed on `User`. The bus's 404 test reads a missing row with the query builder.
+- Tests: Feature (`tests/feature`): each factory's row read back with its relationships; an entry without flag stores `[]`, its flags read back; `WhereJSONContains` and `WhereJSONLength` find the flagged and the unflagged entries; removing an assignment unlinks its entries and periodic entries; removing a periodic entry removes its budget links; a periodic entry on two budgets read back with both. Check: after `migrate:fresh`, each table's `SHOW CREATE TABLE` against the mapping.
 
 **To settle**
 
@@ -479,11 +517,27 @@ A local git repository from step 1.1, no remote until the GitHub repository exis
 In production the app sits behind the existing Traefik, which serves HTTPS: the image serves plain HTTP on port 8000 and trusts the proxies listed in `TRUSTED_PROXIES`, as pyxis does. (Q17, the user)
 Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, which expect a load balancer for TLS.
 
+### Entry flags in a JSON column (2026-12-06)
+
+An entry's flags stay a JSON array, as pyxis: `db.JSON[[]EntryFlag]`, queried with the query builder's `WhereJSONContains` and `WhereJSONLength` (pyxis's `JSON_SEARCH` and `JSON_LENGTH`); the import copies the column. (1.4-4, the user)
+Not kept: a link table (one more table and joins for four fixed values); MySQL's `SET` (no query builder helper); one boolean column per flag (a conversion at import).
+
+### Dates stored in UTC (2026-12-06)
+
+Dates and times stored in UTC, as Laravel for Go writes them and as pyxis already stores them (PHP without `date.timezone`, so UTC): the import copies them unchanged, the years cut in UTC as today. (1.4-3, the user)
+Not kept: local time (Europe/Paris) in the database: against the docs, and a conversion at import.
+
+### Laravel keys, pyxis's columns (2026-12-06)
+
+The keys as the docs make them, `table.ID()` and `ForeignID` (unsigned BIGINT), and `Timestamps()` (both nullable); otherwise pyxis's columns, types, defaults and foreign key actions (§6 1.4). The import copies the ids unchanged. (1.4-1, 1.4-2, the user)
+Not kept: pyxis's INT keys and its non-null `created_at`: away from the docs, for no gain.
+
 ## 8. Tests
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
-- 1.5b: Unit (`cqs/middleware_test.go`, on a test app writing to the `cache` table, slog's default logger set to a recorder for the test): an invalid command and an invalid query come back as `*web.InputError` on their field, their handler not run, nothing logged; a business rule reading the database sees the writes of the command that dispatched it; a failed command rolls back its writes; a failed nested command rolls back only its own (savepoint), its caller's kept; a query's writes are not rolled back (no transaction); « Started » then « Completed » with `duration_ms` at info; « Failed » at error with the error; `cqs.Skip`, a 404 (`model.Find` of a missing row) and a 403 (`web.Errorf`) logged « Skipped » at info with the reason, and still returned (`errors.Is` on a skipped error). Checks (2026-12-06): without the commands' transaction, the two rollback tests fail; without validation, the two invalid-message tests fail. `make ci` green.
+- 1.4a: Feature: the skeleton's and the bus's tests green without `User` (the bus's 404 now a missing row read with the query builder). Checks (2026-12-06): `migrate:fresh` on the dev database runs the 3 migrations, `sessions` created, no `users` table; the test copies rebuilt by `RefreshDatabase` without `users`, no manual cleanup; `/up` and `/` answer 200 in dev, `db:seed` runs the empty seeder; `make lint` green.
+- 1.5b: Unit (`cqs/middleware_test.go`, on a test app writing to the `cache` table, slog's default logger set to a recorder for the test): an invalid command and an invalid query come back as `*web.InputError` on their field, their handler not run, nothing logged; a business rule reading the database sees the writes of the command that dispatched it; a failed command rolls back its writes; a failed nested command rolls back only its own (savepoint), its caller's kept; a query's writes are not rolled back (no transaction); « Started » then « Completed » with `duration_ms` at info; « Failed » at error with the error; `cqs.Skip`, a 404 (a missing row) and a 403 (`web.Errorf`) logged « Skipped » at info with the reason, and still returned (`errors.Is` on a skipped error). Checks (2026-12-06): without the commands' transaction, the two rollback tests fail; without validation, the two invalid-message tests fail. `make ci` green.
 - 1.5a: Unit (`cqs/cqs_test.go`, on a test app): a command reaches its handler; a query returns its handler's answer, typed; a handler dispatches another command through the bus from its `ctx`; a query sent to `Dispatch` and a message without handler fail with an error naming the type; two handlers for one type stop the app. Compile-time checks (2026-12-06, a throwaway file): assigning `Ask`'s result to the wrong type, and sending a command to `Ask`, do not compile.
 - 1.3b: Checks (2026-12-06): actionlint clean, and catches a wrong step reference (`steps.version`); `vp check` covers `.github` (a double-quoted value flagged). The workflow replayed with `act` 0.2.99 (release checked against its checksums) from a throwaway Alpine container on the host's Docker, runner image `catthehacker/ubuntu:act-24.04`: the three jobs green in 194 s (golangci-lint 0 issues, `vp check`, `tsc`, actionlint; the tests on the MySQL service; the image built then « Smoke test passed »), no container left. On the way, two failures specific to `act`, described in §10.
 - 1.3a: Checks (2026-12-06): `make ci` green in about 30 s with the image cached (golangci-lint 0 issues, `vp check` and `tsc` green, tests with `-race`, image, smoke test). Deliberate failures, each reverted: imports badly grouped (goimports) and a badly formatted line (gofmt) fail `make lint`; a failing test fails `make test`; a double-quoted YAML value fails `make lint` (`vp check`); a wrong npm script fails `make image`; an entrypoint exiting before the server fails `make smoke` (« the app stopped », with the logs); no container nor network left by the smoke test.
@@ -531,6 +585,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
 - The `Middleware` option receives the configuration but not the environment, and the configuration has no field for trusted proxies: a project reading them from the environment calls `config.ReadEnv` itself.
 - `migrate:status` fails when the database does not exist (« run `migrate` to create it ») while `migrate --force` creates it: the start of the image waits on `migrate:status`, so the database must exist beforehand (the MySQL image creates it from `MYSQL_DATABASE`).
+- Test databases: `RefreshDatabase` records the migrations it ran in a `laraveltest_build` table of each test copy and rebuilds the copy when they change, so a migration edited in place before deployment needs no cleanup of the test databases.
 - Logging in tests: `laraveltest` does not set slog's default logger, and `slog.InfoContext`, the documented way to log, writes through it; `Options.Logger` of a test application therefore does not see these lines. A test watching logs sets the default itself, and cannot run in parallel.
 - `act` 0.2.99: job containers on the host's network, so a service is reachable neither by its name nor on a dynamic port (`job.services.<id>.ports`); two jobs installing Go at once in the shared tool cache made `setup-go` fail in one of them on the first run only; a failed run leaves its containers and volumes (`act-CI-*`). The volumes `act-toolcache` and `act-Create-*` on this machine predate this work.
 - The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
