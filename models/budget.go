@@ -20,6 +20,11 @@ type Budget struct {
 	PeriodicEntries []PeriodicEntry `json:"periodic_entries,omitzero" model:"belongs_to_many"`
 }
 
+// CanManage reports whether the budget may be changed, disabled or enabled: not read-only.
+func (b Budget) CanManage() bool {
+	return !b.ReadOnly
+}
+
 // HistoryBudget is a budget's yearly snapshot, taken on 1 January for the year before.
 type HistoryBudget struct {
 	ID               int64     `json:"id"`

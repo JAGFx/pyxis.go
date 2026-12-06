@@ -9,3 +9,9 @@ var Required = rule.Required.Message("Cette valeur ne doit pas être vide.")
 func MaxLength(n int) rule.Check {
 	return rule.Max(n).Message("Cette chaîne est trop longue. Elle doit avoir au maximum :max caractères.")
 }
+
+// Money is an amount in euros, with two decimals at most: pyxis's money field.
+var Money = rule.DecimalBetween(0, 2).Message("Veuillez saisir un montant valide.")
+
+// PositiveAmount is an amount above 0: with Money's two decimals at most, 0.01 or more.
+var PositiveAmount = rule.Min(0.01).Message("Cette valeur doit être strictement positive.")

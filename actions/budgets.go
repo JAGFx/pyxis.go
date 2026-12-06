@@ -2,11 +2,18 @@ package actions
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 
 	"go.laravel.com/model"
+	"go.laravel.com/numeric"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
 
 	"app/cqs"
 	"app/models"
+	"app/rules"
 )
 
 // FindBudgets lists the budgets by name: the active ones when Enabled is true, the disabled ones when false, all when nil.
@@ -23,4 +30,57 @@ func findBudgets(ctx context.Context, query FindBudgets) ([]models.Budget, error
 	}
 
 	return budgets.Get(ctx)
+}
+
+type GetBudget struct {
+	cqs.Returns[models.Budget]
+
+	ID int64
+}
+
+func getBudget(ctx context.Context, query GetBudget) (models.Budget, error) {
+	return model.Find[models.Budget](ctx, query.ID)
+}
+
+// CreateOrUpdateBudget creates a budget when ID is 0, changes the budget ID otherwise. Amount is in euros, as typed.
+// ID comes from the route, never from the form.
+type CreateOrUpdateBudget struct {
+	ID      int64           `json:"-"`
+	Name    string          `json:"name"`
+	Amount  numeric.Decimal `json:"amount"`
+	Enabled bool            `json:"enabled"`
+}
+
+func (c *CreateOrUpdateBudget) Rules() validation.Rules {
+	return validation.For(c,
+		rule.Field(&c.Name, rules.Required, rules.MaxLength(255)),
+		// A blank amount reads as 0: the positive rule answers it.
+		rule.Field(&c.Amount, rules.Money, rules.PositiveAmount),
+	)
+}
+
+func createOrUpdateBudget(ctx context.Context, command CreateOrUpdateBudget) error {
+	amount, err := cents(command.Amount)
+	if err != nil {
+		return err
+	}
+	if command.ID == 0 {
+		return model.Create(ctx, &models.Budget{Name: command.Name, Amount: amount, Enabled: command.Enabled})
+	}
+
+	budget, err := model.Find[models.Budget](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !budget.CanManage() {
+		return web.Errorf(http.StatusForbidden, "Un budget en lecture seule ne peut pas être modifié.")
+	}
+	budget.Name, budget.Amount, budget.Enabled = command.Name, amount, command.Enabled
+
+	return model.Save(ctx, &budget)
+}
+
+// cents converts an amount in euros, of two decimals at most, into cents.
+func cents(euros numeric.Decimal) (int64, error) {
+	return strconv.ParseInt(euros.Mul(numeric.FromInt(100)).Round(0).String(), 10, 64)
 }

@@ -27,7 +27,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Delete("/accounts/{account}/disabled", disabledaccounts.Destroy).Name("accounts.disabled.destroy")
 
 	route.Resource("budgets", routing.Resource{
-		Index: budgets.Index,
+		Index:  budgets.Index,
+		Create: budgets.Create,
+		Store:  budgets.Store,
+		Edit:   budgets.Edit,
+		Update: budgets.Update,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

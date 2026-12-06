@@ -8,6 +8,10 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-end"}}
+{{template "components.button" (dict "Href" (route "budgets.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{end}}
+
 {{define "list"}}
 <ul id="budgets" class="space-y-2 flex flex-col">
     {{range .Budgets}}
@@ -19,14 +23,34 @@
 {{end}}
 
 {{define "item"}}
+{{- $actions := printf "budget-%d-actions" .ID -}}
 <li id="budget-{{.ID}}">
-    {{template "components.list-item" (dict "Content" (render "budget" .))}}
+    {{- if .CanManage}}
+    {{template "components.overlay-trigger-long-press" (dict "Target" $actions "Content" (render "card" .))}}
+    {{template "components.overlay" (dict "ID" $actions "SubHeader" (render "actions-title" .) "Content" (render "actions" .))}}
+    {{- else}}
+    {{template "card" .}}
+    {{- end}}
 </li>
+{{end}}
+
+{{define "card"}}
+{{template "components.list-item" (dict "Content" (render "budget" .))}}
 {{end}}
 
 {{define "budget"}}
 <div class="flex justify-between items-center">
     <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
     {{template "components.amount" (dict "Amount" .Amount "Muted" (not .Enabled))}}
+</div>
+{{end}}
+
+{{define "actions-title"}}
+<h3 class="text-xl text-center p-2">{{.Name}}</h3>
+{{end}}
+
+{{define "actions"}}
+<div class="overlay-grid">
+    {{template "components.grid-action-button" (dict "URL" (route "budgets.edit" "budget" .ID) "Icon" "edit" "Label" "Editer")}}
 </div>
 {{end}}
