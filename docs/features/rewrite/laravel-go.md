@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `main`, the trunk, on GitHub [JAGFx/pyxis.go](https://github.com/JAGFx/pyxis.go) (public, SHA-256; §7 *`main`, the trunk*, *Repository in SHA-256*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 2.4 done: entries are listed, entered, changed, removed, and searched by name, type, flags, account and budget (2.4e), a flag shown as a badge. 5.1 written, its first tag when the user decides. Next: 2.5 (periodic entries). Blocked: —.
+> **Status (2026-12-06):** 2.5a done: the active periodic entries listed by name, with their monthly total, type, account, day, assignment and active budgets. Next: 2.5b (create and change). Blocked: —.
 
 ## Plan
 
@@ -57,7 +57,11 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 2.4c | On saisit une entrée et on la modifie, sans dépasser ce qui reste sur son affectation | 2.4a | Done | |
 | 2.4d | On supprime une entrée | 2.4b, 2.4c | Done | |
 | 2.4e | On cherche une entrée par nom, type, étiquette, compte et budget | 2.4a | Done | |
-| 2.5 | Gérer ses entrées périodiques | 2.4 | To do | |
+| 2.5 | Gérer ses entrées périodiques | 2.4 | Validated | |
+| 2.5a | La liste des entrées périodiques actives s'affiche, triée par nom, avec leur montant, leur type et leur jour | — | Done | |
+| 2.5b | On crée une entrée périodique et on la modifie, versement sur une affectation ou répartition sur des budgets | 2.5a | To do | |
+| 2.5c | On supprime une entrée périodique | 2.5b | To do | |
+| 2.5d | On cherche une entrée périodique par état, nom et type | 2.5a | To do | |
 | 3   | **Opérations** | | | |
 | 3.1 | Transférer un montant entre deux budgets | 2.4 | To do | |
 | 3.2 | Équilibrer un budget sur un compte | 2.4 | To do | |
@@ -568,6 +572,33 @@ The user records the movements of their accounts: sees their entries newest firs
 **To settle**
 
 —
+### 2.5 Gérer ses entrées périodiques
+
+The user describes the movements that come back each month on the same day: a fixed positive amount, a saving that may feed an assignment of the account and stop once its target is reached (« Balance »), or the yearly amounts of budgets split over twelve months (« Provision »). They see the active ones by name, each with its monthly total, its type, its account, its day, its assignment and its number of budgets; create and change one; remove one after confirming; search by state, name and type. Applying them each day, which makes the entries flagged « Entrée périodique », is 3.3. Follows the entries (2.4); unblocks 3.3 and the demo data (4.1).
+
+**Spec**
+
+- « L'objectif est de recrer le projet pyxis vers laravel go. » (R1) « si on peut suivre au mieux la doc ça serait top. » (R2) « Mais en conservant la logique CQS du projet lui même. » (R3)
+- « le plus possible. La totalité serait le best » (Q2)
+- Decisions it applies: §7 *Amounts in integer cents*, *Amounts typed in euros, as decimals in commands*, *Dates stored in UTC*, *Resource routes, state changes as sub-resources*, *Every read through the bus, route models included*, *Pyxis's commands bound from the form, validated by the bus only*, *Searches in the query string*, *htmx fragments, the docs' way*, *Interface built page by page*.
+
+**Decided**
+
+- Scope: the list, create and change, remove, search. Later: applying them (3.3), the demo data (4.1). No Désactiver in the overlay, as pyxis: the state is the form's « Active ». (2.5-1)
+- List: `/periodic-entries` (Laravel's URL, pyxis's `/periodic_entries`), the active ones by default, by name (pyxis's `FindPeriodicEntriesQuery` defaults). Each item: the name, struck through and muted when disabled; the total, colored; the type, « Provision » in the secondary color or « Balance » in the primary color, tooltip « Type »; the account (« Compte »); « Jour 15 » (« Date d'exécution », the calendar-day icon); the assignment when there is one (« Affectation »); for a provision its number of budgets (« Nombre de budget(s) actif », the coins icon). The total: the amount of a « Balance »; for a « Provision » the sum of its active budgets' base monthly shares (the yearly amount divided by 12, the remainder's cents left out), as pyxis's `getTotalAmount`. The grid's « Entrées périodiques » link between Comptes and Affectations (pyxis's order). (2.5-2)
+- Number of budgets: the active ones only, as the label says and as the total counts (pyxis counts the disabled ones too, §10). Not kept: pyxis's count. (2.5-3, the user)
+- Form, in pyxis's order: Compte, the active accounts by name, the first one selected; Nom; Montant, in euros, optional; Affectation à alimenter, the account's assignments by name, « -- Pas d'affectation -- », following the account with htmx as in 2.4, and changeable on an edit (unlike an entry's); « Désactiver une fois l'objectif de l'affectation atteint », Oui or Non; Date d'exécution, a date field, blank for a new one (pyxis's command); Budgets, a multiple select of the active budgets by name (2.4e's `field-select`); Active, Oui or Non. On an edit, a budget disabled since is no longer offered and leaves on saving, as pyxis. (2.5-4)
+- Rules, pyxis's, in the command's rules: account, an active account (« Le choix sélectionné est invalide. »); name, required, 255 characters at most; date, required; without budget, an amount above 0 (« Cette valeur doit être supérieure à 0. », pyxis's `GreaterThan(0)`); with budgets, no amount (« Cette valeur doit être nulle. »); neither, « Renseignez un montant ou au moins un budget. » under Budgets; budgets, active ones (« Le choix sélectionné est invalide. »); the assignment, one of the account's (« Le choix sélectionné est invalide. », as 2.4), refused with budgets (« Une affectation ne peut être utilisée que pour une entrée périodique sans budget. »); stopping at the target, only with an assignment that has one (« L'arrêt automatique nécessite une affectation avec un objectif. »). (2.5-5)
+- Remove: as 2.3d: the overlay's « Supprimer » after « Supprimer « Loyer » ? Cette action est définitive. »; 404 for an unknown one; htmx removes the item, a plain request redirects to the list. The entries it made stay; its links to budgets go with it. (2.5-6)
+- Search: `GET /periodic-entries?enabled=…&name=…&type=…`, in pyxis's order: Active, « Tout », « Oui », « Non », « Oui » by default (`enabled=all|yes|no`, as accounts and budgets); Nom containing, `%` and `_` literal; Type, « Tout », « Provision », « Dépense », as 2.4e: a « Balance » has no budget and an amount, a « Provision » budgets and no amount. (2.5-7)
+- Messages and model: `actions/periodic_entries.go`, `FindPeriodicEntries{Name, Type, Enabled}` with each one's account, assignment and budgets; `GetPeriodicEntry{ID}`; `CreateOrUpdatePeriodicEntry{ID, AccountID, Name, Amount, ExecutionDate, BudgetIDs, AssignmentID, Enabled, DisableWhenTargetReached}`, `Amount` a `*numeric.Decimal`, `ExecutionDate` a `*date.Date`, the budgets written with `model.Sync` (the docs' way); `RemovePeriodicEntry{ID}`. `models.PeriodicEntry`: `IsForecast()`, `TotalAmount()`, `ExecutionDay()`; a given month's share, with the remainder's cents, waits for 3.3. The date stored at midnight UTC. Routes: `route.Resource("periodic-entries", …)`, its parameter `{periodic_entry}`. (2.5-8)
+- On the way (2026-12-06), 2.5a: the factory's periodic entry, a negative amount since 1.4c, now a positive one, pyxis's rules wanting one without budget (pyxis's factory too). The views in `resources/views/periodic-entries`, as the route names; the icons `execution_day` and `budgets_count` named for the app's `icon`, pyxis writing their classes in place. `IsForecast` reads the budgets, so `FindPeriodicEntries` loads them with the account and the assignment.
+- Sub-steps: 2.5a the list (`FindPeriodicEntries`, the model's methods, `Index`, the item, the grid link); 2.5b create and change (`CreateOrUpdatePeriodicEntry` and its rules, `GetPeriodicEntry`, the form, its assignment field, the budgets' multiple select, Ajouter and Editer); 2.5c remove (`RemovePeriodicEntry`, `Destroy`, Supprimer); 2.5d search (the filters, the panel). One commit each, pushed once 2.5 is done.
+
+**To settle**
+
+—
+
 ### 5.1 Une image est publiée à chaque tag
 
 A version of the app is released by pushing a `v*` tag: its production image is checked, then published on GitHub's registry, where the server pulls it; pushes no longer build it. Follows the CI (1.3), whose checks it runs first; deploying stays outside the repository (§7 *Self-sufficient image, run outside the repository*).
@@ -812,6 +843,7 @@ Cost: every commit hash changed (none was cited); each git tool is checked on SH
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
 - 1.3c: Checks (2026-12-06): the conversion to SHA-256 compared with the old history, every commit's authors, dates, message and diff identical but for the hashes, and the same final tree (`git archive`); the working tree clean afterwards, from the host and from the dev container. The first run on GitHub (on `054b506`), with empty caches, green in 3 min 42 s: Lint 2 min 22 s, Test 1 min 32 s, Production image 3 min 37 s (build and smoke test).
+- 2.5a: Unit (`models/periodic_entry_test.go`), pyxis's `PeriodicEntryTest` rewritten but for the monthly shares with their remainder (3.3): a provision with budgets or without amount, a « Balance » with an amount and no budget; the total, the amount or the active budgets' base shares (4999 cents for 100, 200 and 300 euros, 2499 with the last disabled, nothing for a budget below a cent a month or negative); the day of the date. Feature (`tests/feature/periodic_entries_test.go`): titled « Entrées périodiques · Pyxis » with its icon, the active ones by name, the disabled left out; a provision on two active budgets and a disabled one, 150.08 € and « 2 »; a « Balance » of 75 €, its account, « Jour 5 » and its assignment; neither assignment nor count for a « Balance » without; « Aucune donnée » with none active. `home_test`: the grid's link between Comptes and Affectations. Checks (2026-12-06): Playwright on the dev server (Chromium, 412×915), two periodic entries added to the dev database (kept for 2.5b and 2.5c): the items as pyxis's, no console error, no failed request. `make ci` green.
 - 2.4e: Feature (`tests/feature/entries_test.go`), pyxis's search untested: by name (any case, containing, `%` and `_` literal), type (provisions, spendings, blank or unknown for all), account, budget, and combined; by flags: none in the URL the entries without flag, `all` alone every entry, `none`, one flag, several (any of them), unknown nothing; each flag a badge after the amount, none on the default list. The form: Chercher in the menu, Nom, Type with Tout checked, the marker, Étiquettes as a multiple select with « Sans étiquette » chosen by default, Compte and Budget with Tout then the active ones by name (the disabled left out), Retour and Chercher; each field showing the search of the page. An htmx search answers the list alone, its page links keeping the search. Checks (2026-12-06): with `all` kept as a flag, or the type ignored, a test fails; Playwright on the dev server (Chromium, 412×915), an entry flagged « Équilibrage » added then removed: the panel opens with Tout and « Sans étiquette »; no flag chosen, the 11 entries over two pages, the flagged one first with its badge, page 2 keeping `flags[]=all`; Dépense, Équilibrage, Livret A and « contrôle », that entry alone; the panel keeps the search, the pushed URL reloads to the same list; no page load, no console error nor warning, no failed request. `make ci` green.
 - 5.1: Checks (2026-12-06): actionlint reads `release.yaml` (a `needs` on a missing job caught); `make smoke` with `IMAGE=ghcr.io/jagfx/pyxis-go` starts the image under that name; `make ci` green.
 - 1.3 (reworked 2026-12-06): Checks: `make ci` green, actionlint included, the image still built and started locally; on GitHub, the push of `f02c646` runs Lint and Test only, green in 1 min 46 s (2 min 13 s with the image, caches warm).
@@ -924,3 +956,4 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - With no account at all, the header's accounts show the balance of every account under an empty name: `FindAccountIds` returns no id, and `GetAmountBalance` reads an empty list as all accounts (read in the code, not run).
 - `EntryVoter` is untested (`// TODO: add test for it`).
 - Changing an entry whose budget was disabled drops its budget: the Budget field offers the active budgets only, the entry's own then missing (read in the code, not run). Kept in the rewrite.
+- A periodic entry's « Nombre de budget(s) actif » counts its disabled budgets too, while its total leaves them out (`countBudgets`). The rewrite counts the active ones (§6 2.5).

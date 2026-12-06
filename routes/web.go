@@ -17,6 +17,7 @@ import (
 	"app/handlers/disabledbudgets"
 	"app/handlers/entries"
 	"app/handlers/home"
+	"app/handlers/periodicentries"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -61,6 +62,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Edit:    entries.Edit,
 		Update:  entries.Update,
 		Destroy: entries.Destroy,
+	})
+
+	route.Resource("periodic-entries", routing.Resource{
+		Index: periodicentries.Index,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

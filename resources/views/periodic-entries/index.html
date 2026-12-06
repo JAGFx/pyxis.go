@@ -1,0 +1,56 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Entrées périodiques"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "periodic_entry" "Label" "Entrées périodiques")}}
+
+{{template "list" .}}
+{{end}}
+
+{{define "list"}}
+<ul id="periodic-entries" class="space-y-2 flex flex-col">
+    {{range .PeriodicEntries}}
+        {{template "item" .}}
+    {{else}}
+        <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+    {{end}}
+</ul>
+{{end}}
+
+{{define "item"}}
+<li id="periodic-entry-{{.ID}}">
+    {{template "card" .}}
+</li>
+{{end}}
+
+{{define "card"}}
+{{template "components.list-item" (dict "Content" (render "periodic-entry" .) "Detail" (render "detail" .))}}
+{{end}}
+
+{{define "periodic-entry"}}
+<div class="flex justify-between items-center">
+    <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
+</div>
+{{end}}
+
+{{define "detail"}}
+<div>
+    {{template "components.amount" (dict "Amount" .TotalAmount)}}
+</div>
+<div class="space-x-2">
+    {{- if .IsForecast}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-type-tooltip" .ID) "Icon" "forecast" "Label" "Type" "Color" "secondary" "Content" "Provision")}}
+    {{- else}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-type-tooltip" .ID) "Icon" "spent" "Label" "Type" "Color" "primary" "Content" "Balance")}}
+    {{- end}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-account-tooltip" .ID) "Icon" "account" "Label" "Compte" "Content" .Account.Name)}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-day-tooltip" .ID) "Icon" "execution_day" "Label" "Date d'exécution" "Content" (printf "Jour %d" .ExecutionDay))}}
+    {{- with .Assignment}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-assignment-tooltip" $.ID) "Icon" "assignment" "Label" "Affectation" "Content" .Name)}}
+    {{- end}}
+    {{- if .IsForecast}}
+    {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-budgets-tooltip" .ID) "Icon" "budgets_count" "Label" "Nombre de budget(s) actif" "Content" (len .ActiveBudgets))}}
+    {{- end}}
+</div>
+{{end}}

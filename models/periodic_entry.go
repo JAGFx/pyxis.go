@@ -21,3 +21,45 @@ type PeriodicEntry struct {
 	Assignment *Assignment `json:"assignment,omitzero" model:"belongs_to"`
 	Budgets    []Budget    `json:"budgets,omitzero" model:"belongs_to_many"`
 }
+
+// monthSplit is the number of shares a budget's yearly amount is split into, one a month.
+const monthSplit = 12
+
+// IsForecast reports whether the periodic entry is a provision, split over its budgets, rather than a « Balance » of
+// its amount: one with budgets or without amount (pyxis's getType). Its budgets must be loaded.
+func (p PeriodicEntry) IsForecast() bool {
+	return len(p.Budgets) > 0 || p.Amount == nil
+}
+
+// ActiveBudgets are the budgets the periodic entry provisions: a disabled one gets nothing.
+func (p PeriodicEntry) ActiveBudgets() []Budget {
+	var active []Budget
+	for _, budget := range p.Budgets {
+		if budget.Enabled {
+			active = append(active, budget)
+		}
+	}
+
+	return active
+}
+
+// TotalAmount is what the periodic entry brings each month: its amount, or the base monthly share of each of its active
+// budgets, the remainder's cents left out (pyxis's getTotalAmount).
+func (p PeriodicEntry) TotalAmount() int64 {
+	if !p.IsForecast() {
+		return *p.Amount
+	}
+	var total int64
+	for _, budget := range p.ActiveBudgets() {
+		if share := budget.Amount / monthSplit; share > 0 {
+			total += share
+		}
+	}
+
+	return total
+}
+
+// ExecutionDay is the day of the month the periodic entry applies on.
+func (p PeriodicEntry) ExecutionDay() int {
+	return p.ExecutionDate.UTC().Day()
+}

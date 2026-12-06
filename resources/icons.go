@@ -23,6 +23,8 @@ var icons = map[string]string{
 	"remove":         "fa-solid fa-trash-can",
 	"see_balance":    "fa-solid fa-scale-balanced",
 	"target":         "fa-solid fa-bullseye",
+	"execution_day":  "fa-solid fa-calendar-day",
+	"budgets_count":  "fa-solid fa-coins",
 	"error":          "fa-solid fa-triangle-exclamation",
 }
 
