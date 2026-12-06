@@ -8,6 +8,10 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-end"}}
+{{template "components.button" (dict "Href" (route "periodic-entries.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{end}}
+
 {{define "list"}}
 <ul id="periodic-entries" class="space-y-2 flex flex-col">
     {{range .PeriodicEntries}}
@@ -19,8 +23,10 @@
 {{end}}
 
 {{define "item"}}
+{{- $actions := printf "periodic-entry-%d-actions" .ID -}}
 <li id="periodic-entry-{{.ID}}">
-    {{template "card" .}}
+    {{template "components.overlay-trigger-long-press" (dict "Target" $actions "Content" (render "card" .))}}
+    {{template "components.overlay" (dict "ID" $actions "SubHeader" (render "actions-title" .) "Content" (render "actions" .))}}
 </li>
 {{end}}
 
@@ -52,5 +58,15 @@
     {{- if .IsForecast}}
     {{template "components.entity-value-item" (dict "ID" (printf "periodic-entry-%d-budgets-tooltip" .ID) "Icon" "budgets_count" "Label" "Nombre de budget(s) actif" "Content" (len .ActiveBudgets))}}
     {{- end}}
+</div>
+{{end}}
+
+{{define "actions-title"}}
+<h3 class="text-xl text-center p-2">{{.Name}}</h3>
+{{end}}
+
+{{define "actions"}}
+<div class="overlay-grid">
+    {{template "components.grid-action-button" (dict "URL" (route "periodic-entries.edit" "periodic_entry" .ID) "Icon" "edit" "Label" "Editer")}}
 </div>
 {{end}}

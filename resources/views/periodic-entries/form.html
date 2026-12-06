@@ -1,0 +1,39 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Entrées périodiques"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "periodic_entry" "Label" "Entrées périodiques" "Detail" (or .PeriodicEntry.Name "Ajouter") "Before" (render "back" .))}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "back"}}
+{{template "components.button" (dict "Href" (route "periodic-entries.index") "Icon" "back" "Color" "acrylic")}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{if .PeriodicEntry.ID}}{{route "periodic-entries.update" "periodic_entry" .PeriodicEntry.ID}}{{else}}{{route "periodic-entries.store"}}{{end}}">
+    {{csrfField}}
+    {{if .PeriodicEntry.ID}}{{methodField "PUT"}}{{end}}
+
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions "Attrs" (dict "hx-get" (route "periodic-entries.create") "hx-target" "#assignment-field" "hx-swap" "outerHTML"))}}
+    {{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Required" true "Value" (old "name" .PeriodicEntry.Name))}}
+    {{template "components.field-text" (dict "Name" "amount" "Label" "Montant" "Type" "number" "Step" "0.01" "Suffix" "€" "Value" (old "amount" .Amount))}}
+    {{template "assignment-field" .}}
+    {{template "components.field-choice" (dict "Name" "disable_when_target_reached" "Label" "Désactiver une fois l'objectif de l'affectation atteint" "Value" (old "disable_when_target_reached" .DisableWhenTargetReached) "Options" (list (dict "Value" "1" "Label" "Oui") (dict "Value" "0" "Label" "Non")))}}
+    {{template "components.field-text" (dict "Name" "execution_date" "Label" "Date d'exécution" "Required" true "Type" "date" "Value" (old "execution_date" .ExecutionDate))}}
+    {{template "components.field-select" (dict "Name" "budgets[]" "Field" "budgets" "ID" "budgets" "Label" "Budgets" "Multiple" true "Value" .BudgetIDs "Options" .BudgetOptions)}}
+    {{template "components.field-choice" (dict "Name" "enabled" "Label" "Active" "Value" (old "enabled" .Enabled) "Options" (list (dict "Value" "1" "Label" "Oui") (dict "Value" "0" "Label" "Non")))}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}
+
+{{define "assignment-field"}}
+<div id="assignment-field">
+    {{template "components.field-select" (dict "Name" "assignment" "Label" "Affectation à alimenter" "Placeholder" "-- Pas d'affectation --" "Value" (old "assignment" .AssignmentID) "Options" .AssignmentOptions)}}
+</div>
+{{end}}

@@ -1,5 +1,5 @@
 {{- /* pyxis's end of a form row: the field's first error, then the row's spacing. */ -}}
-{{- with error .Name}}
+{{- with error (or .Field .Name)}}
 <div class="mt-1 ms-4">
     <div class="text-sm text-secondary">{{.}}</div>
 </div>

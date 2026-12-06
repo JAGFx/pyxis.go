@@ -27,4 +27,6 @@ var Handlers = []cqs.Handler{
 	cqs.HandleCommand(createOrUpdateEntry),
 	cqs.HandleCommand(removeEntry),
 	cqs.HandleQuery(findPeriodicEntries),
+	cqs.HandleQuery(getPeriodicEntry),
+	cqs.HandleCommand(createOrUpdatePeriodicEntry),
 }
