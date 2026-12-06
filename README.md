@@ -38,7 +38,7 @@ Saving a `.go` file rebuilds and restarts the server; frontend changes hot-reloa
 
 ```shell
 bin/laravel route:list
-bin/go test ./tests/feature -run Welcome
+bin/go test ./tests/feature -run Home
 bin/npm run build
 ```
 

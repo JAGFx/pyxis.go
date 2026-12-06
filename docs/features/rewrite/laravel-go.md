@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Step 1.4 done: pyxis's data model exists in MySQL under Laravel names, with models and factories. Next: 1.6 (pages), the last prerequisite of 2.1. Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** 1.6a done: Inertia and React are gone, `/` is a Go view in French. Next: 1.6b (pyxis's layout, theme, menu). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -29,7 +29,10 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | Done | |
 | 1.5a | Une commande et une requête vont jusqu'à leur traitement par le bus | — | Done | |
 | 1.5b | Le bus valide, ouvre une transaction pour les commandes et journalise | 1.5a | Done | |
-| 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
+| 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | Validated | |
+| 1.6a | Le squelette n'a plus Inertia ni React : l'accueil est une vue Go | — | Done | |
+| 1.6b | Le gabarit de pyxis s'affiche : thème, menu et navigation | 1.6a | To do | |
+| 1.6c | Les erreurs s'affichent en français, et htmx est prêt | 1.6b | To do | |
 | 2   | **Domaines** | | | |
 | 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
 | 2.2 | Gérer ses budgets | 2.1 | To do | |
@@ -224,6 +227,8 @@ flowchart LR
 - 1.2: `schedule:work` holds in production (§6 1.2).
 - 1.4: how entry flags are stored: §7 *Entry flags in a JSON column*.
 - 1.5: how a handler reaches the bus from `ctx` without an import cycle: §7 *The bus, an in-app Laravel package*.
+- 2.1: the convention of htmx fragments, with the first htmx action (§6 1.6).
+- 2.4: the format of dates, with the entries list, the first page showing one (§6 1.6).
 
 ## 6. Steps
 
@@ -381,6 +386,34 @@ Every business operation of pyxis, writing (command) or reading (query), goes th
 - The `request_id` on the bus's lines in a real request: checked in 2.1, with the first route on the bus.
 - In 2.1, with the first form: `r.Validate` binds and validates at once, so a command bound with it would be validated twice (handler, bus), as pyxis's Default group already is; a separate form struct, or the double validation accepted.
 
+### 1.6 Les pages s'affichent comme dans pyxis, en français
+
+pyxis's interface replaces Laravel's welcome page (Inertia and React), in French: mobile first, purple background and orange gradients, the Fredoka font, the bottom menu whose central logo opens the navigation grid. The shell only: each domain brings its pages (lists, forms, search) with its step. Follows 1.1; the last prerequisite of 2.1.
+
+**Spec**
+
+- « L'objectif est de recrer le projet pyxis vers laravel go. » (R1) « si on peut suivre au mieux la doc ça serait top. » (R2)
+- Decisions it applies: §7 *Interface: server-rendered pages with htmx* (Go templates, fragments on `HX-Request`, `hx-swap-oob`, 422 swapped; Stimulus for menu, overlay and long press; Tailwind 4 and Flowbite built by Vite; Twig components as template blocks; Inertia and React removed by hand), *French-only interface*, *French written in place*, *Whole app rewritten*; §6 1.1 (React leaves in 1.6).
+
+**Decided**
+
+- Scope: §7 *Interface built page by page*. In 1.6: Inertia and React out; the theme (CSS, font, icons, Flowbite, images, favicons); the layout (bottom menu, navigation overlay); the components the layout uses (button, overlay, click trigger, grid button, page title); the error pages; htmx installed and set; the home page, empty. With their first page: lists, cards, tooltips, amounts, form fields (pyxis's 370-line form theme), search and long press, pagination, the balance header (2.4, 3.5), the home page's content (3.5).
+- Inertia and React leave: `@inertiajs/*`, `react`, `react-dom`, the React plugin and `vgpu` from `package.json`, their Vite plugins, `resources/js/pages` and `welcome/`, the `app.html` root view, `inertia.Middleware` and its `share`, the `welcome` handler and its test, the SSR scripts and `INERTIA_SSR`. TypeScript stays, for the Stimulus controllers (`types:check` in the CI). `AGENTS.md` stays as generated (§7 *Laravel for Go pinned, generated agent files kept*); `CLAUDE.md` says the interface is views, htmx and Stimulus, and that `AGENTS.md`'s Inertia lines do not apply.
+- Theme: pyxis's CSS (colors, gradients, acrylic, overlay classes) in `resources/css/app.css`, Tailwind 4 through `@tailwindcss/vite`; Font Awesome and Flowbite from npm, as pyxis; Fredoka from `@fontsource-variable/fredoka`, bundled and versioned by Vite (pyxis: Google Fonts, called at each visit). Images from pyxis `master`: `bg.png` referenced by the CSS, the logo through `viteAsset`, the favicons in `public/img/favicon` linked by absolute path (as pyxis, and as the docs place a favicon).
+- Layout `resources/views/layout.html`: `<html lang="fr">`, `{{head}}` (title « Pyxis »), favicons, the CSRF token in a `meta`, `vite`; a block for the balance header (empty until 2.4, 3.5), the content block, the bottom menu as pyxis's (Chercher and Ajouter shown when the page gives their URL). The navigation grid holds Statistiques; each domain adds its link with its step.
+- Components as views in `resources/views/components/` with `dict`, `merge` and `render` (docs' *Components*); pyxis's `icons` Twig global becomes an `icon` view function in `ViewFuncs` (`{{icon "budget"}}`).
+- JavaScript: one entry `resources/js/app.ts` (htmx, `@hotwired/stimulus` without Symfony's bridge, Flowbite). pyxis's controllers ported to TypeScript: overlay and click trigger in 1.6, search and long press with 2.1. Navigation by full page loads, as pyxis (`data-turbo="false"`); htmx for the partial updates of the domains. Set in 1.6: the CSRF token sent as `X-CSRF-TOKEN` on each htmx request (docs' CSRF guide), 422 responses swapped (docs' views guide).
+- Error pages `errors/404.html` (« Page introuvable »), `errors/403.html` (the message of the refusal), `errors/419.html` (« Session expirée »), `errors/4xx.html`, `errors/5xx.html`, in the layout: §7 *French where pyxis shows English*. The debug page in dev unchanged.
+- Home: `/`, named `home`, handler `handlers/home`, the page title « Statistiques » with its icon; its content in 3.5. The smoke test keeps checking `/`.
+- French: pyxis's YAML wording written in the views.
+- On the way (2026-12-06), 1.6a: the page title renders as « Statistiques · Pyxis » through the docs' title template, from `APP_NAME`: `Pyxis` in `.env.example` (the image already sets it) and in `tests.New`, since the CI has no `.env`. Until 1.6b the layout loads only the CSS entry; `resources/js/app.ts` comes with the first script.
+- Tests: Feature: `/` renders `home`, in French, with the menu; an unknown URL answers the French 404 page in the layout; a 403 shows its message; a server error with `APP_DEBUG=false` answers the French 5xx page. No Go test for the JavaScript. Checks: screenshots at mobile size (412×915) by a headless Chromium in a container, against pyxis's (`ressources/capture3.jpg` for the open menu); the overlay opens and closes, no console error; the production image serves the built CSS, JS and font (`make ci`).
+
+**To settle**
+
+- With the first htmx action (2.1): the convention of fragments (`.Fragment(...)` on `HX-Request`).
+- With the entries list (2.4): the format of dates, French recommended.
+
 ## 7. Decisions
 
 ### No authentication (2026-12-06)
@@ -534,10 +567,20 @@ Not kept: local time (Europe/Paris) in the database: against the docs, and a con
 The keys as the docs make them, `table.ID()` and `ForeignID` (unsigned BIGINT), and `Timestamps()` (both nullable); otherwise pyxis's columns, types, defaults and foreign key actions (§6 1.4). The import copies the ids unchanged. (1.4-1, 1.4-2, the user)
 Not kept: pyxis's INT keys and its non-null `created_at`: away from the docs, for no gain.
 
+### Interface built page by page (2026-12-06)
+
+The layout and its components come in 1.6; each other component (lists, cards, form fields, search, pagination…) and each link of the navigation grid comes with the first domain page using it: tested by that page, never a dead link. (1.6-1, 1.6-4, the user)
+Not kept: every pyxis component and the six links at once: a catalogue without a page to check it, five links answering 404 until their step.
+
+### French where pyxis shows English (2026-12-06)
+
+The interface being French only, the rewrite says `<html lang="fr">` and shows its error pages in French, in pyxis's look, where pyxis says `lang="en"` and shows Symfony's English error page. The format of dates is settled in 2.4. (1.6-7, the user)
+
 ## 8. Tests
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.6a: Feature (`tests/feature/home_test.go`): `/` renders the `home` view, `lang="fr"`, titled « Statistiques · Pyxis ». Checks (2026-12-06): in dev, `/` served by the Go view with Vite's CSS from the dev server; `make ci` green (`tsc` and `vp check` without React, the image builds its assets, the smoke test passes on `/`); `npm audit`: one high vulnerability left (`ws` 8.22.2, through `vite-plus` and `@vitest/browser`, a dev tool absent from the image), three with the skeleton.
 - 1.4c: Feature (`tests/feature/models_test.go`): an entry without flag stored as `[]` (`WhereJSONLength("flags", "=", 0)` finds it) and read back empty; `WhereJSONContains` finds the entry flagged `hidden`, its flags read back in order, and the length filter only the unflagged one; an entry read back with its account, budget and assignment; a periodic entry created disabled, without amount, stopping at the target, read back with its two budgets; removing a periodic entry removes its budget links, not the budgets; removing an assignment unlinks its entries and periodic entries. Checks (2026-12-06): without the `[]` encoding, the two flag tests fail; without `NullOnDelete` on entries, or without the join table's cascade, their removal test fails; after `migrate` on the dev database, the three `SHOW CREATE TABLE` match the mapping; `make ci` green (the smoke test migrates the 10 migrations on a fresh MySQL).
 - 1.4b: Feature (`tests/feature/models_test.go`): an account read back with its assignments (a negative amount, a target, none); a budget created disabled and read-only; the database defaults of pyxis on a raw insert (`enabled` true, `read_only` false); a history budget read back with its date, progress, nullable spent and its budget; removing an account removes its assignments. Checks (2026-12-06): without `CascadeOnDelete`, the removal test fails (MySQL 1451); after `migrate` on the dev database, the four `SHOW CREATE TABLE` match the mapping (types, nullability, defaults, foreign keys and their actions).
 - 1.4a: Feature: the skeleton's and the bus's tests green without `User` (the bus's 404 now a missing row read with the query builder). Checks (2026-12-06): `migrate:fresh` on the dev database runs the 3 migrations, `sessions` created, no `users` table; the test copies rebuilt by `RefreshDatabase` without `users`, no manual cleanup; `/up` and `/` answer 200 in dev, `db:seed` runs the empty seeder; `make lint` green.
@@ -585,10 +628,11 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - `schedule:work` documented for local use only; production is a cron on `schedule:run`.
 - The full version-matched docs ship in the module (`go.laravel.com@v0.2.0/docs`, 70 guides), found through the generated skill's `docs-path.sh`: the reference from now on, rather than the website.
 - `laravel new --go` has no option at all (the PHP flavor has starter kits, database, no-node…).
-- The skeleton's dev scripts make air warn « build.bin is deprecated »; `npm ci` warns that two packages of the welcome page (`@vgpu/adapter-node`, `webgpu`) have install scripts not allowed. Both left as generated; the welcome page leaves in 1.6.
+- The skeleton's dev scripts make air warn « build.bin is deprecated »; `npm ci` warns that two packages of the welcome page (`@vgpu/adapter-node`, `webgpu`) have install scripts not allowed. Both left as generated; the welcome page leaves in 1.6. (2026-12-06) The welcome page left in 1.6a, and its two packages with it.
 - Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
 - The `Middleware` option receives the configuration but not the environment, and the configuration has no field for trusted proxies: a project reading them from the environment calls `config.ReadEnv` itself.
 - `migrate:status` fails when the database does not exist (« run `migrate` to create it ») while `migrate --force` creates it: the start of the image waits on `migrate:status`, so the database must exist beforehand (the MySQL image creates it from `MYSQL_DATABASE`).
+- `npm audit` on the skeleton: `vite-plus` 1.8.0 pulls `ws` 8.22.2 (high) through `@vitest/browser`; a dev tool, not in the production image. Left as generated, to be seen at the next Laravel for Go upgrade.
 - Test databases: `RefreshDatabase` records the migrations it ran in a `laraveltest_build` table of each test copy and rebuilds the copy when they change, so a migration edited in place before deployment needs no cleanup of the test databases.
 - Logging in tests: `laraveltest` does not set slog's default logger, and `slog.InfoContext`, the documented way to log, writes through it; `Options.Logger` of a test application therefore does not see these lines. A test watching logs sets the default itself, and cannot run in parallel.
 - `act` 0.2.99: job containers on the host's network, so a service is reachable neither by its name nor on a dynamic port (`job.services.<id>.ports`); two jobs installing Go at once in the shared tool cache made `setup-go` fail in one of them on the first run only; a failed run leaves its containers and volumes (`act-CI-*`). The volumes `act-toolcache` and `act-Create-*` on this machine predate this work.
@@ -597,3 +641,5 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 ### Pyxis findings (not fixed)
 
 - `Infrastructure/LeagueCsv/CsvExtract` is not used.
+- French-only interface, but `<html lang="en">`, Symfony's English error pages, and dates in English (`Sep 9, 2025, 18:39`: `format_datetime` takes the request's locale, `en`, while the translator's `default_locale` is `fr`).
+- The Account and Budget front controllers add a « success » flash message, but the toast container is commented out in `base.html.twig`: the messages are never shown.

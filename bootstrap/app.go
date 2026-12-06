@@ -5,8 +5,6 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/mysql"
-	"go.laravel.com/inertia"
-	"go.laravel.com/web"
 
 	"app/actions"
 	"app/commands"
@@ -32,11 +30,6 @@ func Options() laravel.Options {
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// In production, Traefik serves HTTPS and describes the visitor's request in X-Forwarded-* headers.
 			m.Proxies = config.ReadEnv(cfg.App.BasePath).List("TRUSTED_PROXIES")
-
-			m.Web.Append(inertia.Middleware{
-				Share:     share,
-				ErrorPage: "Error",
-			})
 		},
 		Views: resources.Views,
 
@@ -53,11 +46,4 @@ func Options() laravel.Options {
 		Services: laravel.BuildServices(services.New),
 		Packages: []laravel.Package{cqs.New(actions.Handlers...)},
 	}
-}
-
-func share(r *web.Request) (inertia.Props, error) {
-	return inertia.Props{
-		"name":   config.From(r).App.Name,
-		"status": r.Session().Get("status"),
-	}, nil
 }
