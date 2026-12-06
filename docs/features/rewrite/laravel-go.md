@@ -1,0 +1,408 @@
+# Pyxis en Laravel Go (R&D, no ticket)
+
+Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: none (no repository for now; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
+
+> **Status (2026-12-06):** Framing done, MySQL chosen (§7). Step 1.1 opened: brainstorm proposed, to validate. Blocked: Q14 (production database engine and version), Q15 (local git), both for 1.1.
+
+## Plan
+
+| #   | Step | Depends on | Status | Waiting for |
+|-----|------|------------|--------|-------------|
+| 1   | **Socle** | | | |
+| 1.1 | L'appli Laravel Go tourne en local, dans Docker | — | Validated | |
+| 1.1a | Une image de dev contient Go, Node et l'outil `laravel` | — | To do | |
+| 1.1b | Le squelette Laravel Go est généré tel quel | 1.1a | To do | |
+| 1.1c | L'appli tourne sur MySQL avec docker compose | 1.1b | To do | |
+| 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | To do | |
+| 1.2 | Une image de production autosuffisante se construit | 1.1 | To do | |
+| 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
+| 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
+| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
+| 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
+| 2   | **Domaines** | | | |
+| 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
+| 2.2 | Gérer ses budgets | 2.1 | To do | |
+| 2.3 | Gérer ses affectations | 2.1 | To do | |
+| 2.4 | Saisir et retrouver ses entrées | 2.2, 2.3 | To do | |
+| 2.5 | Gérer ses entrées périodiques | 2.4 | To do | |
+| 3   | **Opérations** | | | |
+| 3.1 | Transférer un montant entre deux budgets | 2.4 | To do | |
+| 3.2 | Équilibrer un budget sur un compte | 2.4 | To do | |
+| 3.3 | Les entrées périodiques s'appliquent chaque jour | 2.5 | To do | |
+| 3.4 | Les budgets de l'année passée sont historisés au 1er janvier | 2.4 | To do | |
+| 3.5 | L'accueil montre les soldes et la progression des budgets | 2.4 | To do | |
+| 4   | **Données** | | | |
+| 4.1 | Des données de démo se chargent en local | 2.5 | To do | |
+| 4.2 | Les données d'une base pyxis sont reprises | 2.5 | To do | |
+| 5   | **Livraison** | | | |
+| 5.1 | Une image est publiée à chaque tag | 1.3 | To do | GitHub repository (the user) |
+
+Logical order: 1.1 to 1.3 first, to run the whole chain (Docker dev environment, production image, CI) on an almost empty app: with the bus, the most uncertain parts of the R&D. 1.4, 1.5 and 1.6 can run in parallel after 1.1. Domains follow their links: an entry needs an account, a budget and an assignment; periodic entries create entries. Each domain brings its pyxis tests rewritten in Go. Operations need entries and are independent of each other. The data import waits for a stable data model (after 2.5). Delivery last; no deployment step, the published image is run outside the repository (§7 *Self-sufficient image, run outside the repository*).
+
+## Open questions
+
+Pending only; once answered, a question moves to §7 *Decisions* with its date.
+
+Priority: P1 changes the design or the scope, to ask first; P2 needed before its step; P3 a detail, may come during the dev; Later: a deferred subject, not to ask now.
+
+| #   | Prio | Question | To | Step |
+|-----|------|----------|----|------|
+| —   |      |          |    |      |
+
+---
+
+## 1. Why
+
+R&D, no business deadline. Laravel for Go came out recently: its docs are at « 0.x », in beta (« Releases before 1.0 may include breaking changes to APIs and configuration »). The goal is to try it on a small but real app (§3 R1).
+
+- Pyxis is a known reference: a mobile-first personal savings app (accounts, budgets, entries, periodic entries, assignments, exports) that its README presents as the author's technical playground. Rewriting it compares the same features on another stack.
+- Follow the Laravel for Go docs as closely as possible (R2), to judge the framework as it is meant to be used rather than bent into Symfony habits.
+- Keep pyxis's own CQS logic (R3): commands and queries, each with its handler, dispatched through a bus. This is where the framework's conventions and the project's architecture meet.
+- The move is two jumps at once, Symfony to Laravel conventions and PHP to Go, so some things have to be decided rather than translated (« un certain nombre de choses à fixer »). Hence a brainstorm before any code on the architecture, the CI, the build and the deployment (R4).
+- The code lives in `pyxis.go` (R5); the reference is pyxis `master` (R6).
+
+## 2. Glossary
+
+| Term | Meaning |
+|------|---------|
+| Compte (Account) | A savings account; can be disabled. Holds entries and assignments. |
+| Budget | A yearly provision envelope (vacations, insurance…) with a target amount; can be disabled or read-only. Its cash flow is read per account. |
+| Historique de budget (HistoryBudget) | Yearly snapshot of a budget: amount, spent, relative progress. |
+| Entrée (Entry) | A signed movement on an account, in cents. With a budget it is a **Provision** (code: forecast); without, a **Dépense** (code: spent). |
+| Drapeau (flag) | Marks an entry made by the app: `balance` (Équilibrage), `transfert`, `periodic_entry`, `hidden`. A flagged entry is not editable. |
+| Entrée périodique (PeriodicEntry) | A monthly entry applied on a given day, either a spending or split over several budgets; can feed an assignment and stop once its target is reached. |
+| Affectation (Assignment) | Part of the spending money set aside for a personal project, on one account; optional target; its balance is computed from its linked entries. |
+| Transfert (Transfer) | Moves an amount between two budgets (or the spending pool) of one account: two flagged entries. |
+| Équilibrer (ApplyBudgetAccountBalance) | Brings a budget's cash flow on an account back to zero with two `balance` entries. |
+| Command / Query | pyxis CQS messages: a command changes state and returns nothing; a query returns data. Each has one handler. |
+| Handler | In pyxis, the class handling a command or a query. In Laravel for Go, the HTTP function handling a route (`func(r *web.Request) *web.Response`). Same word, two meanings. |
+| MessageBus | pyxis's facade over the two Symfony Messenger buses (`command.bus`, `query.bus`). |
+| Back / Front (controllers) | In pyxis, *Back* controllers render full pages (list, create, edit; routes `back_*`), *Front* controllers answer Turbo requests with fragments (search, toggle, remove, balance; routes `front_*`). Not an admin/public split. |
+
+## 3. Spec
+
+Raw request (2026-12-06), IDs added:
+
+> On va fair eun petite projet R&D.
+>
+> Récement laravel-go est sorite. JE voudrais tester ça avec un petit projet.
+> La doc: https://laravel.com/go/docs/installation
+>
+> **[R1]** L'objectif est de recrer le projet pyxis vers laravel go. **[R2]** Dans l'idée, si on peut suivre au mieux la doc ça serait top. **[R3]** Mais en concervant la logique CQS du projet lui même.
+> On part d'un projet symfony à migré vers une logiuqe laravel dans un language GO.
+>
+> Donc on va avoir un certains nombre de choses à fixé.
+>
+> **[R4]** L'idée est donc de bien brainstorm au départ. Tant sur la partie CI, la partie build & déploiement, la partie archi.
+>
+> **[R5]** tu mettra le code dans ce dossier, pyxis.go
+
+Follow-up (2026-12-06):
+
+> **[R6]** Base toi su la branche master pour pyxis
+
+## 4. Before
+
+Pyxis `master` at `74014e3` (2026-10-25), read 2026-12-06. PHP 8.4, Symfony 7.4, 172 PHP files in `src/`, 54 in `tests/`, 72 templates.
+
+### Business
+
+- Single user, no authentication: every firewall has `security: false`. The voters (`AccountVoter`, `BudgetVoter`, `EntryVoter`) check business rules only, e.g. a flagged entry cannot be managed.
+- Five domains under `src/Domain/`: Account, Assignment, Budget (with HistoryBudget), Entry, PeriodicEntry. Cross-domain logic in `src/Shared/Message/`: Transfer, ApplyBudgetAccountBalance, AddSplitForBudgets (applies one periodic entry), GenerateHistoryBudgetsForYear, and the queries GetAmountBalance, GetBudgetBalanceProgresses, GetBudgetCashFlowsByAccount.
+- Amounts stored as integer cents. Budget progress statuses: `has-more-save`, `is-in-progress`, `is-soon-full`, `is-full`, `is-over`.
+- Business validation messages in `translations/validators.fr.yaml`: same source and target budget, assignment balance too low, assignment forbidden with a budget, assignment on another account, amount or budgets required, auto-stop requires a target.
+
+### CQS
+
+- Marker interfaces `CommandInterface`, `QueryInterface`, `CommandHandlerInterface`, `QueryHandlerInterface` (`src/Shared/Cqs/`). One invokable handler per message, side by side in `Domain/<X>/Message/{Command,Query}/<Name>/`. Handlers are registered by `_instanceof` in `config/services.yaml`.
+- Two synchronous Symfony Messenger buses (`config/packages/messenger.yaml`):
+  - `command.bus`: Correlation, validation, `doctrine_transaction`, Logging;
+  - `query.bus`: Correlation, validation, Logging.
+- `Infrastructure/Cqs/Bus/MessageBus::dispatch()` is the single entry point. Commands are validated with the `Default` and `business` groups and return nothing. Queries are validated with `Default` and return the handler's result. 404 and 403 exceptions are unwrapped from Messenger's `HandlerFailedException`.
+- Messages carry Symfony validation attributes. Class-level business constraints (`HasEnoughAmountAssignment`, `AmountLessOrEqualTotalValueAccount`) read the database. On a business violation the controller maps the errors back onto the form (`FormErrorMappingTrait`).
+- Commands carry entities (`?Account`, `?Budget`), not ids. Create and update share one command (`CreateOrUpdate*`) with an `originId` (`HasOriginIntIdentifierTrait`); the ObjectMapper maps entity and command both ways.
+- In a handler: `EntityFinder::findByIntIdentifierOrFail` (404), `AuthorizationChecker::denyAccessUnlessGranted` (403 via the voters), then persist and flush.
+- Handlers dispatch other commands: Transfer, ApplyBudgetAccountBalance and AddSplitForBudgets create their entries through `CreateOrUpdateEntryCommand`, GenerateHistoryBudgetsForYear dispatches queries and `CreateHistoryBudgetCommand`. Nested transactions rely on savepoints (`use_savepoints: true`).
+- Logging middleware: « Started / Completed / Failed » per message, duration on the `performance` channel, correlation id per request (`CorrelationIdListener`, `CorrelationStamp`). Exceptions implementing `ExpectedFailureInterface` are logged as « Skipped » (info).
+- Queries return entities, value objects (`BudgetValueObject`, `AmountBalance`, `EntryBalance`…) or KnpPaginator paginations (`PaginableTrait`, `OrderableTrait`).
+
+### HTTP and UI
+
+- Server-rendered: Twig, Symfony Forms (with `symfonycasts/dynamic-forms`), Turbo frames and streams, Stimulus controllers (menu, overlay, long press), 8 Live components (the search forms, the entry and periodic entry forms, the budget progress), Twig components (Button, Card, List, Overlay, Tooltip…), Tailwind 4, Flowbite, Font Awesome; built with Webpack Encore.
+- About 30 routes declared with attributes, per domain in a Back and a Front controller (§2 *Glossary*), plus `home`, `home_transfer` and `front_home_search_form`.
+- Turbo actions (DELETE…) are protected by a CSRF token in a header (`TurboCsrf`); a listener adds security headers.
+- French only: `default_locale: fr`, 5 translation files (forms, interface, messages, navigation, validators; about 240 lines).
+- Mobile-first UI, screenshots in `ressources/`.
+
+### Data
+
+- MySQL 8 with Doctrine ORM 2.20 (`pdo_mysql`), 26 migrations since 2022-12, Gedmo timestampable.
+- MySQL-specific DQL functions (`IFNULL`, `IF`, `YEAR`, `JSON_LENGTH`, `JSON_SEARCH`) in the Entry, Budget and HistoryBudget repositories; entry flags stored as a JSON column.
+- Messenger `async` (Doctrine transport) is routed only for mail and notifier messages, which the app does not send; no app message is asynchronous. A `failed` transport exists.
+- Dev only: an `old_bugr` connection and two legacy commands (`bugr:old-data:import`, `OldBudgetSummaryCommand`) for the former « bugr » data. `Infrastructure/LeagueCsv/CsvExtract` is not used in `src/`.
+
+### Console and schedule
+
+- `bugr:periodic-entry:apply` (`AsPeriodicTask` daily at 14:00, `--target-date`): applies every periodic entry, keeps going after a failure, resets the entity manager, logs expected skips as info.
+- `bugr:create_annually_history_budget` (yearly, 1 January 01:00): historizes last year's budgets.
+- Symfony Scheduler, stateful through the cache, last missed run only. Nothing in the repository runs it; in production the same image runs in a second container started with the scheduler command (the user, 2026-12-06).
+
+### Tests and quality
+
+- PHPUnit, 54 files: `tests/Unit` (entities, handlers with mocks, validators, LoggingMiddleware) and `tests/Integration` (handlers, repositories, Back controllers, anonymous smoke test, security headers, Turbo CSRF, component props). Foundry factories with `ResetDatabase`; Alice YAML fixtures in `fixtures/dev` for dev and CI.
+- php-cs-fixer, PHPStan, Rector; a stylelint config.
+
+### CI, build and deployment
+
+- CI (`.github/workflows/ci.yaml`, push on `master` and `dev`, also `workflow_call`): builds and pushes a dev image `ghcr.io/jagfx/pyxis-php:ci`, then runs inside it: dependencies (cached), a quality matrix (cs-fixer, phpstan, rector), a frontend quality job with no check, unit tests, integration tests with a MySQL 8 service (migrations, fixtures, asset build).
+- CD (`.github/workflows/cd.yaml`, tags `v*`): `composer install --no-dev` and `npm run build` on the runner, then the `prod` target pushed as `ghcr.io/jagfx/pyxis-php:latest` and `:<tag>` (linux/amd64). No deploy step: where the image runs is not in the repo (live demo at demo-pyxis.jagfx.fr).
+- Image: FrankenPHP 1.13, PHP 8.4 alpine, worker mode. The entrypoint waits for the database, dumps it when `BACKUP_DIR` is set (keeps 10), then runs pending migrations (`RUN_MIGRATIONS`, default on).
+- Local: docker compose (FrankenPHP + MySQL 8.2), Makefile (`init`, `db`, `fixture`, `test`, `lint`, `ci`).
+
+### Not on `master`
+
+`wip/architecture-alignment` adds the Symfony 8.1 upgrade, Foundry stories for the fixtures, a CI gate on releases with images pinned by digest, and an architecture alignment plan (`docs/plan-alignement-architecture.md`). Not the reference (§3 R6).
+
+## 5. Target
+
+Outline validated 2026-12-06; the choices and their alternatives are in §7. Database: MySQL (§7 *MySQL as the single engine*).
+
+### Layout
+
+```
+main.go, bootstrap/app.go          entry point and options (routes, migrations, commands, schedule)
+routes/web.go                      routes, Laravel naming
+handlers/<resource>/               HTTP: bind the form, dispatch, render a page or an htmx fragment
+domain/<domain>/                   commands, queries, their handlers, business rules, value objects
+domain/shared/                     transfer, balancing, periodic entries, yearly history
+cqs/                               the bus and its middlewares
+models/                            every entity, one package (no import cycle)
+database/{migrations,factories,seeders}/
+commands/                          console commands and the schedule
+resources/{views,css,js}/          Go templates, Tailwind, htmx and Stimulus, built by Vite
+tests/feature/                     HTTP and integration tests; unit tests next to the code
+docker/, Makefile, bin/laravel     Docker dev environment and production image
+```
+
+### Request flow
+
+```mermaid
+flowchart LR
+    browser["Browser (htmx, Stimulus)"] -->|form| handler["handlers/&lt;resource&gt;"]
+    handler -->|command or query| validation
+    subgraph bus["cqs: the bus"]
+        validation["validation, business rules"] --> transaction["transaction (commands)"]
+        transaction --> logging["logs, duration"]
+    end
+    logging --> domainHandler["domain/&lt;domain&gt;: handler"]
+    domainHandler --> models["models, database"]
+    domainHandler -.->|nested command, savepoint| validation
+    handler -->|page or fragment| browser
+```
+
+### Build and run
+
+- Dev: docker compose with `app` (Go 1.27, Node, the `laravel` CLI, running `laravel dev` on `0.0.0.0`) and the database; a Makefile (`up`, `test`, `lint`, `ci`) and `bin/laravel` relaying commands into the container. The skeleton is generated by `laravel new` in a throwaway container, then copied into `pyxis.go`.
+- Image: multi-stage (assets by Node into `public/build`, a static Go binary, an alpine runtime, non-root user, health check on `/up`). Entrypoint as pyxis: wait for the database, back it up when `BACKUP_DIR` is set, `./app migrate --force`, then serve. The same image, started with `./app schedule:work`, runs the scheduler.
+- CI and release: §7 *CI on GitHub runners*.
+
+### Settled in their step
+
+- 1.1: whether `laravel dev` rebuilds Go on change; pinning the CLI version; the `actions/` convention of the generated skill.
+- 1.2: whether `schedule:work` holds in production.
+- 1.4: how entry flags are stored (JSON column or link table).
+- 1.5: how a handler reaches the bus from `ctx` without an import cycle.
+
+## 6. Steps
+
+### 1.1 L'appli Laravel Go tourne en local, dans Docker
+
+A developer starts the Laravel for Go app (the generated skeleton, no pyxis feature yet) on MySQL with one command, with nothing but Docker on the machine. First step of the plan; unblocks 1.2, 1.4, 1.5 and 1.6.
+
+**Spec**
+
+- « L'objectif est de recrer le projet pyxis vers laravel go. » (R1)
+- « Dans l'idée, si on peut suivre au mieux la doc ça serait top. » (R2)
+- « tu mettra le code dans ce dossier, pyxis.go » (R5)
+- Decisions it applies: §7 *Everything in Docker*, *MySQL as the single engine*, *Laravel for Go pinned, generated agent files kept*; Inertia and React leave in 1.6 (§7 *Interface: server-rendered pages with htmx*).
+
+**Decided**
+
+- Image: `docker/Dockerfile`, target `dev` now, target `prod` in 1.2. Node LTS base (version in `.nvmrc`), Go 1.27 copied from the official image, the `laravel` CLI installed at build by the official script.
+- Skeleton: `laravel new pyxis --go` in a throwaway container, copied into `pyxis.go` without touching `docs/`. Committed first as generated (Inertia, React, `User` included) as the baseline; React leaves in 1.6, `User` and the auth middleware in 1.4 and 1.6.
+- MySQL 8.2: the documented driver switch in `bootstrap/app.go`, PostgreSQL driver removed, database `pyxis`; the database user may create the test copies (`pyxis_test_N`).
+- docker compose: `app` (target `dev`, sources mounted, `laravel dev`, `SERVER_HOST=0.0.0.0`, ports 8000 and 5173, Go caches in volumes) and `db` (`mysql:8.2`, volume, health check awaited by `app`). Containers run with the host UID and GID.
+- `bin/laravel`, `bin/go`, `bin/npm` relay into the container; a Makefile with `init`, `up`, `down`, `logs`, `migrate`, `test`, `lint`, `shell`.
+- `AGENTS.md` and the skills stay as generated; `CLAUDE.md` gets the project lines (the `bin/` wrappers, the journal).
+- Versions: Laravel for Go in `go.mod`, the Go image at 1.27.x, Node through `.nvmrc`; the CLI version recorded here if it cannot be pinned.
+- The `actions/` convention of the generated skill is read at generation; a change to §7 *Laravel layout with a CQS domain layer* is proposed before 1.5 if it fits.
+
+**To settle**
+
+- Whether `laravel dev` rebuilds Go on change; Vite's hot reload from a container.
+
+## 7. Decisions
+
+### No authentication (2026-12-06)
+
+Single-user app without login, as pyxis (`security: false` on every firewall). Access checks stay business rules (a flagged entry cannot be managed). (deduced from the existing)
+Not kept: Laravel for Go's `User` model and auth middleware; pyxis has no user.
+
+### French-only interface (2026-12-06)
+
+French only, with the wording of pyxis's translation files. How the labels are held is settled with the interface. (deduced from the existing)
+
+### Amounts in integer cents (2026-12-06)
+
+Amounts stored and computed as integer cents, as pyxis since `0f02dbe`. (deduced from the existing)
+
+### Same scheduled tasks, same times (2026-12-06)
+
+Periodic entries applied daily at 14:00 (with a target-date option), last year's budgets historized on 1 January at 01:00, both UTC: pyxis sets no PHP timezone (UTC) and Laravel for Go schedules in UTC. (deduced from the existing)
+
+### Legacy tools and dead code not rewritten (2026-12-06)
+
+Not rewritten: the dev-only `bugr:old-data:import` and `OldBudgetSummaryCommand` (tied to the former « bugr » database), `CsvExtract` (unused), the Messenger `async` and `failed` transports (no app message is asynchronous, no mail nor notification is sent). (deduced from the existing)
+
+### Whole app rewritten (2026-12-06)
+
+Every feature of pyxis `master`: accounts, budgets and their history, entries, periodic entries, assignments, transfers, balancing, home and statistics. (Q1, the user)
+
+### Full CQS bus kept (2026-12-06)
+
+« Le plus possible, la totalité serait le best »: every command and query goes through a bus with pyxis's common treatments: validation (default, then business rules reading the database), a transaction around commands, logs with correlation id and duration, expected failures logged as skipped, commands dispatched from a handler. (Q2, the user)
+Not kept: plain handler calls without a bus, closer to the Laravel for Go docs.
+Cost: the bus is written in the app; Laravel for Go has none.
+
+### Interface: server-rendered pages with htmx (2026-12-06)
+
+First left to the outline, the user leaning to htmx (Q3); then (2026-12-06) server-rendered Go templates with htmx: a fragment (`.Fragment`) when the request comes from htmx (`HX-Request`), `hx-swap-oob` where pyxis updates several zones at once, htmx set to swap 422 responses. Stimulus kept for visual behaviors (menu, overlay, long press); Tailwind 4 and Flowbite built by Vite; pyxis's Twig components become template blocks (`dict`). (Q3, E5, the user)
+Not kept: Turbo and Stimulus as is (outside the docs, Turbo streams built by hand); Inertia and React (the docs' default, the whole interface rewritten in React).
+Cost: Inertia and React are removed from the skeleton by hand, which the docs do not cover.
+
+### One database engine (2026-12-06)
+
+First PostgreSQL as the target with MySQL as a plus (Q4); then (2026-12-06) no hybrid: the app runs on a single engine, PostgreSQL or MySQL, and the CI checks only that one (E4, the user). The engine: §7 *MySQL as the single engine*.
+Not kept: PostgreSQL with the integration tests replayed on MySQL.
+
+### Docker image published on each tag (2026-12-06)
+
+Full flow as pyxis: the CI, then a production image published on each tag. (Q5, the user)
+
+### Self-sufficient image, run outside the repository (2026-12-06)
+
+As pyxis today: the image is self-sufficient, it is started and runs the app, the same way as locally. Deploying is running the published image, outside the repository: no deployment step in the plan. (Q12, the user)
+
+### New GitHub repository, later (2026-12-06)
+
+No repository for now; a new GitHub repository later. (Q6, the user)
+
+### One-shot import of pyxis data (2026-12-06)
+
+The data of an existing pyxis database is migrated once, by a console command or a one-time operation (« OTO »); the form is settled in its step. (Q7, the user)
+
+### Everything in Docker (2026-12-06)
+
+Go, the `laravel` CLI and the database run in containers, as pyxis; nothing is installed on the machine. (Q8, the user)
+Not kept: Go and the CLI installed locally, the path of the docs.
+Cost: the docs' `laravel …` commands run through a container.
+
+### Pyxis tests rewritten in Go (2026-12-06)
+
+Pyxis's unit and integration tests are rewritten in Go as the non-regression of each step. (Q9, the user)
+
+### Missed scheduled runs not caught up (2026-12-06)
+
+A run missed while the server is down is not caught up, unlike pyxis; it is rerun by hand with its command. For periodic entries a catch-up on another day was refused anyway (the day of the month must match). (Q10, answer « q) » read as a)
+Not kept: a catch-up mechanism on top of the Laravel for Go scheduler.
+
+### Reference frozen at master 74014e3 (2026-12-06)
+
+Pyxis `master` at `74014e3` (2026-10-25) is the reference for the whole R&D, whatever pyxis becomes meanwhile. (Q11, the user)
+
+### Laravel layout with a CQS domain layer (2026-12-06)
+
+Laravel for Go's layout (`models/`, `handlers/<resource>/`, `routes/`, `database/`, `commands/`, `resources/`), plus `domain/<domain>/` for the commands, queries, their handlers, business rules and value objects, `domain/shared/` for the cross-domain operations, `cqs/` for the bus. Every entity lives in `models/`: Go forbids import cycles, and pyxis's entities reference each other both ways. HTTP handlers stay thin: bind the form, dispatch, render. (E1, the user)
+Not kept: everything per domain, models included, as pyxis: import cycles between models, far from the docs.
+
+### Typed bus on Laravel for Go primitives (2026-12-06)
+
+`cqs.Dispatch(ctx, command)` and `cqs.Ask(ctx, query)`, the result type checked at compile time; one handler per message, listed per domain and assembled at start (as `jobs.All`). Middlewares, in pyxis's order: validation (`validation.Validate(ctx, &msg)`, business rules as custom rules reading the database), a transaction around commands (`db.Transaction`; a command dispatched from a handler runs in a savepoint), logging (slog: started, completed with duration, failed, skipped for expected failures). Correlation is Laravel for Go's `request_id`. 404 from `db.NotFoundError`, 403 as an error carrying its status, business violations back to the form with `web.InvalidErrors`. (E2, no objection from the user)
+Not kept: synchronous jobs (`queue.DispatchSync`): no return value, queue semantics.
+
+### Commands carry ids, explicit writes, no repositories (2026-12-06)
+
+Commands carry ids, checked with `model.Exists`; the handler loads the models. Writes are explicit model calls in the bus transaction, the ObjectMapper becomes mapping functions. Queries read with `model.Query` or `db.Table` in their handler, with Laravel for Go's pagination. Pyxis's voters become business methods answering 403. A fresh migration set lays pyxis's final schema with Laravel table names; the import (4.2) maps them. (E3, no objection from the user)
+Not kept: entities in commands (forms bind scalars), a repository layer (absent from the docs), Laravel policies (tied to a user).
+
+### French written in place (2026-12-06)
+
+French text written in the templates; French validation messages through a shared package of the rules in use. (E6, the user)
+Not kept: an in-app translation helper reading pyxis's YAML files: more code for a single language.
+
+### Scheduler in a second container of the same image (2026-12-06)
+
+As pyxis in production: the same image is started a second time with the scheduler command. With Laravel for Go: `./app schedule:work`, long-running; the docs show it for local use only, checked in 1.2. (E8, the user)
+Not kept: a cron (supercronic) beside the server in one container; Laravel for Go « ticks » (page not read).
+
+### CI on GitHub runners (2026-12-06)
+
+Lint (`gofmt`, `go vet`, `golangci-lint`, stylelint), tests (`go test -race`, the database as a service), production image build; on GitHub's runners with the Go and npm caches. Release on `v*` tags reusing the CI (`workflow_call`), pushing to ghcr. Until the repository exists: `make ci` in the dev container, and `act` for the workflows. (E9, no objection from the user)
+Not kept: a CI image built first and every job run inside it, as pyxis: slower, only for exact parity with dev.
+
+### Laravel for Go pinned, generated agent files kept (2026-12-06)
+
+`go.laravel.com` pinned in `go.mod`, upgraded on purpose with the generated `upgrading-laravel-go` skill. `AGENTS.md`, `CLAUDE.md` and `.agents/skills/` kept as generated. (E11, no objection from the user)
+
+### MySQL as the single engine (2026-12-06)
+
+MySQL: pyxis's production database server and backup tooling stay, the import stays MySQL to MySQL. Laravel for Go runs MySQL migrations outside a transaction: one table change per migration, and the backup before migrating (entrypoint) is kept. The PostgreSQL driver leaves the skeleton. (Q13, the user)
+Not kept: PostgreSQL, the docs' default: a new server in production and an import across engines.
+
+### MySQL 8.2, as production (2026-12-06)
+
+Production runs MySQL 8.2; dev and CI run the same image (`mysql:8.2`), with `mysql://` URLs. (Q14, the user)
+
+### Local git repository, one commit per step (2026-12-06)
+
+A local git repository from step 1.1, no remote until the GitHub repository exists; one commit per sub-step, the untouched skeleton first as the baseline. (Q15, the user)
+
+## 8. Tests
+
+Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
+
+## 9. Deployment
+
+### Before
+
+—
+
+### Deploy
+
+—
+
+### After
+
+—
+
+### Rollback
+
+—
+
+### Later
+
+—
+
+## 10. Out of scope
+
+### Laravel for Go findings (R&D)
+
+- No command nor query bus: written in the app (§7 *Typed bus on Laravel for Go primitives*).
+- No translations; validation messages in English, overridden rule by rule.
+- No documented way to create an app without Inertia and React, nor to remove them.
+- No Dockerfile, CI example nor linter configuration.
+- `schedule:work` documented for local use only; production is a cron on `schedule:run`.
+
+### Pyxis findings (not fixed)
+
+- `Infrastructure/LeagueCsv/CsvExtract` is not used.
