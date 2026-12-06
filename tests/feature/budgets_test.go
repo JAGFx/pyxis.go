@@ -165,3 +165,79 @@ func TestAnIDSentWithANewBudgetDoesNotChangeAnother(t *testing.T) {
 	client.AssertDatabaseHas("budgets", db.Values{"id": budget.ID, "name": "Vacances"})
 	client.AssertDatabaseHas("budgets", db.Values{"name": "Noël", "amount": 1000})
 }
+
+func TestABudgetIsDisabledThenEnabledAgain(t *testing.T) {
+	client := tests.New(t)
+	budget := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name, budget.Amount = "Vacances", 120000 })
+	disabled := fmt.Sprintf("/budgets/%d/disabled", budget.ID)
+	htmx := client.WithHeader("HX-Request", "true")
+
+	client.Get("/budgets").AssertOK().
+		AssertSee(fmt.Sprintf(`hx-post="http://example.com%s" hx-swap="outerHTML" hx-target="#budget-%d" type="button"`, disabled, budget.ID)).
+		AssertSee("<small>Désactiver</small>").
+		AssertDontSee("<small>Activer</small>")
+
+	htmx.Post(disabled, nil).AssertOK().
+		AssertSee(fmt.Sprintf(`<li id="budget-%d">`, budget.ID)).
+		AssertSee(`<span class="line-through text-muted">Vacances</span>`).
+		AssertSee(`<span class="text-muted">1 200.00 €</span>`).
+		AssertSee(fmt.Sprintf(`hx-delete="http://example.com%s"`, disabled)).
+		AssertSee("<small>Activer</small>").
+		AssertDontSee("<small>Désactiver</small>").
+		AssertDontSee("<html")
+	client.AssertDatabaseHas("budgets", db.Values{"id": budget.ID, "enabled": false})
+
+	htmx.Delete(disabled).AssertOK().
+		AssertSee(`<span>Vacances</span>`).
+		AssertSee(`<span class="text-success">1 200.00 €</span>`).
+		AssertSee("<small>Désactiver</small>").
+		AssertDontSee("<small>Activer</small>").
+		AssertDontSee("<html")
+	client.AssertDatabaseHas("budgets", db.Values{"id": budget.ID, "enabled": true})
+}
+
+func TestAReadOnlyBudgetIsNeitherDisabledNorEnabled(t *testing.T) {
+	client := tests.New(t)
+	active := client.Create(factories.Budget, func(budget *models.Budget) { budget.ReadOnly = true })
+	closed := client.Create(factories.Budget, func(budget *models.Budget) { budget.ReadOnly, budget.Enabled = true, false })
+
+	client.Post(fmt.Sprintf("/budgets/%d/disabled", active.ID), nil).
+		AssertForbidden().AssertSee("Seul un budget actif, hors lecture seule, peut être désactivé.")
+	client.Delete(fmt.Sprintf("/budgets/%d/disabled", closed.ID)).
+		AssertForbidden().AssertSee("Seul un budget désactivé, hors lecture seule, peut être activé.")
+
+	client.AssertDatabaseHas("budgets", db.Values{"id": active.ID, "enabled": true})
+	client.AssertDatabaseHas("budgets", db.Values{"id": closed.ID, "enabled": false})
+}
+
+func TestADisabledBudgetCannotBeDisabledNorAnActiveOneEnabled(t *testing.T) {
+	client := tests.New(t)
+	active := client.Create(factories.Budget)
+	closed := client.Create(factories.Budget, func(budget *models.Budget) { budget.Enabled = false })
+
+	client.Delete(fmt.Sprintf("/budgets/%d/disabled", active.ID)).
+		AssertForbidden().AssertSee("Seul un budget désactivé, hors lecture seule, peut être activé.")
+	client.Post(fmt.Sprintf("/budgets/%d/disabled", closed.ID), nil).
+		AssertForbidden().AssertSee("Seul un budget actif, hors lecture seule, peut être désactivé.")
+
+	client.AssertDatabaseHas("budgets", db.Values{"id": active.ID, "enabled": true})
+	client.AssertDatabaseHas("budgets", db.Values{"id": closed.ID, "enabled": false})
+}
+
+func TestABudgetDisabledWithoutHtmxGoesBackToTheList(t *testing.T) {
+	client := tests.New(t)
+	budget := client.Create(factories.Budget)
+
+	client.Post(fmt.Sprintf("/budgets/%d/disabled", budget.ID), nil).
+		AssertRedirectToRoute("budgets.index").
+		AssertViewIs("budgets.index")
+	client.AssertDatabaseHas("budgets", db.Values{"id": budget.ID, "enabled": false})
+}
+
+func TestAnUnknownBudgetIsNeitherDisabledNorEnabled(t *testing.T) {
+	client := tests.New(t)
+
+	client.Post("/budgets/999/disabled", nil).AssertNotFound()
+	client.Delete("/budgets/999/disabled").AssertNotFound()
+	client.Post("/budgets/abc/disabled", nil).AssertNotFound()
+}

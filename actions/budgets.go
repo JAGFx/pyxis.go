@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/numeric"
 	"go.laravel.com/validation"
@@ -78,6 +79,38 @@ func createOrUpdateBudget(ctx context.Context, command CreateOrUpdateBudget) err
 	budget.Name, budget.Amount, budget.Enabled = command.Name, amount, command.Enabled
 
 	return model.Save(ctx, &budget)
+}
+
+type DisableBudget struct {
+	ID int64
+}
+
+func disableBudget(ctx context.Context, command DisableBudget) error {
+	budget, err := model.Find[models.Budget](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !budget.CanDisable() {
+		return web.Errorf(http.StatusForbidden, "Seul un budget actif, hors lecture seule, peut être désactivé.")
+	}
+
+	return model.Update(ctx, &budget, db.Values{"enabled": false})
+}
+
+type EnableBudget struct {
+	ID int64
+}
+
+func enableBudget(ctx context.Context, command EnableBudget) error {
+	budget, err := model.Find[models.Budget](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !budget.CanEnable() {
+		return web.Errorf(http.StatusForbidden, "Seul un budget désactivé, hors lecture seule, peut être activé.")
+	}
+
+	return model.Update(ctx, &budget, db.Values{"enabled": true})
 }
 
 // cents converts an amount in euros, of two decimals at most, into cents.

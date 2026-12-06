@@ -52,5 +52,11 @@
 {{define "actions"}}
 <div class="overlay-grid">
     {{template "components.grid-action-button" (dict "URL" (route "budgets.edit" "budget" .ID) "Icon" "edit" "Label" "Editer")}}
+    {{if .CanDisable}}
+    {{template "components.grid-action-button" (dict "Icon" "disable" "Label" "Désactiver" "Attrs" (dict "hx-post" (route "budgets.disabled.store" "budget" .ID) "hx-target" (printf "#budget-%d" .ID) "hx-swap" "outerHTML"))}}
+    {{end}}
+    {{if .CanEnable}}
+    {{template "components.grid-action-button" (dict "Icon" "enable" "Label" "Activer" "Attrs" (dict "hx-delete" (route "budgets.disabled.destroy" "budget" .ID) "hx-target" (printf "#budget-%d" .ID) "hx-swap" "outerHTML"))}}
+    {{end}}
 </div>
 {{end}}

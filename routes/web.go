@@ -10,6 +10,7 @@ import (
 	"app/handlers/accounts"
 	"app/handlers/budgets"
 	"app/handlers/disabledaccounts"
+	"app/handlers/disabledbudgets"
 	"app/handlers/home"
 )
 
@@ -33,6 +34,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Edit:   budgets.Edit,
 		Update: budgets.Update,
 	})
+	route.Post("/budgets/{budget}/disabled", disabledbudgets.Store).Name("budgets.disabled.store")
+	route.Delete("/budgets/{budget}/disabled", disabledbudgets.Destroy).Name("budgets.disabled.destroy")
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)

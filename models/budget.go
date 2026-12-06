@@ -25,6 +25,16 @@ func (b Budget) CanManage() bool {
 	return !b.ReadOnly
 }
 
+// CanDisable reports whether the budget may be disabled: active, not read-only.
+func (b Budget) CanDisable() bool {
+	return b.CanManage() && b.Enabled
+}
+
+// CanEnable reports whether the budget may be enabled: disabled, not read-only.
+func (b Budget) CanEnable() bool {
+	return b.CanManage() && !b.Enabled
+}
+
 // HistoryBudget is a budget's yearly snapshot, taken on 1 January for the year before.
 type HistoryBudget struct {
 	ID               int64     `json:"id"`
