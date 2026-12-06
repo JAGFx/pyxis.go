@@ -25,5 +25,5 @@ func TestEveryPageHasPyxisMenuAndNavigation(t *testing.T) {
 		AssertSee(`data-overlay-trigger-click-target-param="overlay"`).
 		AssertSee(`<div id="overlay" data-controller="overlay"`).
 		AssertSee("- Fluidifiez l'inerte, dynamisez l'acquis -").
-		AssertSee(`<small>Statistiques</small>`)
+		AssertSeeInOrder(`<small>Statistiques</small>`, `/accounts"`, `<small>Comptes</small>`)
 }

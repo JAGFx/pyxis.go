@@ -1,0 +1,31 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Comptes"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "account" "Label" "Comptes")}}
+
+{{template "list" .}}
+{{end}}
+
+{{define "list"}}
+<ul id="accounts" class="space-y-2 flex flex-col">
+    {{range .Accounts}}
+        {{template "item" .}}
+    {{else}}
+        <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+    {{end}}
+</ul>
+{{end}}
+
+{{define "item"}}
+<li id="account-{{.ID}}">
+    {{template "components.list-item" (dict "Content" (render "account" .))}}
+</li>
+{{end}}
+
+{{define "account"}}
+<div class="flex justify-between items-center">
+    <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
+</div>
+{{end}}

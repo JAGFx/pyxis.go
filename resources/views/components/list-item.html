@@ -1,0 +1,4 @@
+<div {{merge .Attrs (dict "class" "bg-acrylic text-white px-4 py-3 rounded-3xl shadow-lg")}}>
+    <div>{{.Content}}</div>
+    {{with .Detail}}<div>{{.}}</div>{{end}}
+</div>

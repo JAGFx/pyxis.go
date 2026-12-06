@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Step 1.6 done: pyxis's layout, theme, menu and French error pages render, htmx is set. The base (1.x) is complete but for 1.3c. Next: 2.1 (accounts). Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** 2.1a done: the active accounts are listed by name, linked from the navigation grid. Next: 2.1b (create and rename an account). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -34,7 +34,11 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.6b | Le gabarit de pyxis s'affiche : thème, menu et navigation | 1.6a | Done | |
 | 1.6c | Les erreurs s'affichent en français, et htmx est prêt | 1.6b | Done | |
 | 2   | **Domaines** | | | |
-| 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
+| 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | Validated | |
+| 2.1a | La liste des comptes actifs s'affiche, triée par nom | — | Done | |
+| 2.1b | On crée un compte et on le renomme | 2.1a | To do | |
+| 2.1c | On désactive un compte sans entrée ni affectation, et on le réactive | 2.1b | To do | |
+| 2.1d | On cherche un compte par nom et par état | 2.1a | To do | |
 | 2.2 | Gérer ses budgets | 2.1 | To do | |
 | 2.3 | Gérer ses affectations | 2.1 | To do | |
 | 2.4 | Saisir et retrouver ses entrées | 2.2, 2.3 | To do | |
@@ -227,8 +231,9 @@ flowchart LR
 - 1.2: `schedule:work` holds in production (§6 1.2).
 - 1.4: how entry flags are stored: §7 *Entry flags in a JSON column*.
 - 1.5: how a handler reaches the bus from `ctx` without an import cycle: §7 *The bus, an in-app Laravel package*.
-- 2.1: the convention of htmx fragments, with the first htmx action (§6 1.6).
-- 2.4: the format of dates, with the entries list, the first page showing one (§6 1.6).
+- 2.1: the convention of htmx fragments, with the first htmx action (§6 1.6): §7 *htmx fragments, the docs' way*.
+- 2.3: an account's « Voir la répartition » (pyxis's `GetAmountBalance`), with the assignment rule reading it first (§6 2.1).
+- 2.4: the format of dates, with the entries list, the first page showing one (§6 1.6); the balances by account in the entries' header (pyxis's `FindAccountIds`, §6 2.1).
 
 ## 6. Steps
 
@@ -383,8 +388,8 @@ Every business operation of pyxis, writing (command) or reading (query), goes th
 
 **To settle**
 
-- The `request_id` on the bus's lines in a real request: checked in 2.1, with the first route on the bus.
-- In 2.1, with the first form: `r.Validate` binds and validates at once, so a command bound with it would be validated twice (handler, bus), as pyxis's Default group already is; a separate form struct, or the double validation accepted.
+- Settled in 2.1a: the bus's lines carry the request's `request_id` in a real request (§8 2.1a).
+- Settled in 2.1, with the first form: `r.Validate` binds and validates at once, so a command bound with it would be validated twice (handler, bus); §7 *Pyxis's commands bound from the form, validated by the bus only*.
 
 ### 1.6 Les pages s'affichent comme dans pyxis, en français
 
@@ -407,14 +412,41 @@ pyxis's interface replaces Laravel's welcome page (Inertia and React), in French
 - Home: `/`, named `home`, handler `handlers/home`, the page title « Statistiques » with its icon; its content in 3.5. The smoke test keeps checking `/`.
 - French: pyxis's YAML wording written in the views.
 - On the way (2026-12-06), 1.6c: an error page's `<title>` comes from `head.Config.Errors`, which the docs make win over the view's own `{{head "…"}}`: the French titles live in `resources.ErrorTitle(status)`, used both there and in the views (`errorTitle .Status`), one place for both. The error views share `components/error.html` (the page title with a warning icon, the message, a link back home). htmx 2 from npm, exposed as `window.htmx` (its extensions and the checks need it); the 422 rule put first in `htmx.config.responseHandling`; the CSRF token read from the `meta` at each request (`htmx:configRequest`).
-- On the way (2026-12-06), 1.6b: the menu's button (Chercher, Ajouter) comes with the first menu action (2.1), with Flowbite's JavaScript and its first component (the tooltip); Flowbite's CSS (theme and plugin) is in now. The layout has `menu-start` and `menu-end` blocks for the pages, and the menu turns to its gradient when a page fills one (`has-[[data-menu-action]]:bg-gradient-purple2`, pyxis's `hasActions`). Packages at pyxis's majors (Font Awesome 6, Flowbite 3, Stimulus 3); Fredoka from `@fontsource-variable/fredoka` as `--font-sans`. pyxis's `logo2.png`, its only logo in use, becomes `resources/images/logo.png`; the skeleton's Laravel `favicon.ico` leaves. `icon` returns an error for an unknown name, so a typo fails the render. The overlay controller binds its listeners once (pyxis's bound new functions in `disconnect`, so they were never removed).
+- On the way (2026-12-06), 1.6b: the menu's button (Chercher, Ajouter) comes with the first menu action (2.1), with Flowbite's JavaScript and its first component (the tooltip); then (2026-12-06, 2.1) Flowbite's JavaScript in 2.2, the tooltip being first used by the budgets. Flowbite's CSS (theme and plugin) is in now. The layout has `menu-start` and `menu-end` blocks for the pages, and the menu turns to its gradient when a page fills one (`has-[[data-menu-action]]:bg-gradient-purple2`, pyxis's `hasActions`). Packages at pyxis's majors (Font Awesome 6, Flowbite 3, Stimulus 3); Fredoka from `@fontsource-variable/fredoka` as `--font-sans`. pyxis's `logo2.png`, its only logo in use, becomes `resources/images/logo.png`; the skeleton's Laravel `favicon.ico` leaves. `icon` returns an error for an unknown name, so a typo fails the render. The overlay controller binds its listeners once (pyxis's bound new functions in `disconnect`, so they were never removed).
 - On the way (2026-12-06), 1.6a: the page title renders as « Statistiques · Pyxis » through the docs' title template, from `APP_NAME`: `Pyxis` in `.env.example` (the image already sets it) and in `tests.New`, since the CI has no `.env`. Until 1.6b the layout loads only the CSS entry; `resources/js/app.ts` comes with the first script.
 - Tests: Feature: `/` renders `home`, in French, with the menu; an unknown URL answers the French 404 page in the layout; a 403 shows its message; a server error with `APP_DEBUG=false` answers the French 5xx page. No Go test for the JavaScript. Checks: screenshots at mobile size (412×915) by a headless Chromium in a container, against pyxis's (`ressources/capture3.jpg` for the open menu); the overlay opens and closes, no console error; the production image serves the built CSS, JS and font (`make ci`).
 
 **To settle**
 
-- With the first htmx action (2.1): the convention of fragments (`.Fragment(...)` on `HX-Request`).
+- Settled in 2.1, with the first htmx action: the convention of fragments, §7 *htmx fragments, the docs' way*.
 - With the entries list (2.4): the format of dates, French recommended.
+
+### 2.1 Gérer ses comptes
+
+The user manages their savings accounts: sees the active ones sorted by name, creates one and renames it (a name required, 255 characters at most), disables an account without entry nor assignment and enables it again, searches by name and state. The first domain step: follows the base (1.4, 1.5, 1.6); unblocks budgets (2.2) and assignments (2.3).
+
+**Spec**
+
+- « L'objectif est de recrer le projet pyxis vers laravel go. » (R1) « si on peut suivre au mieux la doc ça serait top. » (R2) « Mais en conservant la logique CQS du projet lui même. » (R3)
+- « le plus possible. La totalité serait le best » (Q2)
+- Decisions it applies: §7 *Full CQS bus kept*, *Commands carry ids, explicit writes, no repositories* (voters as business methods answering 403), *Interface built page by page*, *French written in place*, *Pyxis tests rewritten in Go*; §5 *Settled in their step* (fragments); §6 1.5 *To settle* (double validation, `request_id`).
+
+**Decided**
+
+- Scope: the list, create and rename, disable and enable, search. Later: an account's « Voir la répartition » (2.3) and the balances by account in the entries' header with `FindAccountIds` (2.4), §5 *Settled in their step*. Not rewritten: the search's budget and balance filters (§7 *Legacy tools and dead code not rewritten*); the « Compte activé » flash, never shown (§10).
+- Routes: §7 *Resource routes, state changes as sub-resources*. `handlers/accounts` with `route.Resource("accounts", …)`: `Index` `GET /accounts`, `Create` `GET /accounts/create`, `Store` `POST /accounts`, `Edit` `GET /accounts/{account}/edit`, `Update` `PUT /accounts/{account}` (`methodField` in the form), named `accounts.index`… `handlers/disabledaccounts`: `Store` `POST /accounts/{account}/disabled` disables, `Destroy` `DELETE /accounts/{account}/disabled` enables, named `accounts.disabled.store` and `accounts.disabled.destroy`.
+- Messages, `actions/accounts.go`: `FindAccounts{Enabled *bool, Name string}` returns `[]models.Account` sorted by name, active only by default as pyxis (`nil`: all); `GetAccount{ID}` returns one (404 when missing), for the edit form and the item re-rendered after a state change (§7 *Every read through the bus, route models included*); `CreateOrUpdateAccount{ID, Name}`, ID 0 creating; `DisableAccount{ID}` and `EnableAccount{ID}` (pyxis's `ToggleEnableAccount` split, §7 *Resource routes, state changes as sub-resources*). pyxis's other order, by id (`GetBudgetCashFlowsByAccount`), comes with its step if it matters.
+- Rule (pyxis's `AccountVoter`): `Account.CanDisable()`, active without entry nor assignment; `Account.CanEnable()`, disabled. `HasEntries` and `HasAssignments` filled by `WithExists`, by `FindAccounts` and `GetAccount` (one query for the whole list, where pyxis counted per row). A refusal answers 403: « Seul un compte actif sans entrée ni affectation peut être désactivé. », « Ce compte est déjà actif. ». The item's overlay shows only the allowed action, as pyxis.
+- Form: §7 *Pyxis's commands bound from the form, validated by the bus only*. `r.Bind[actions.CreateOrUpdateAccount]()`; `ID` tagged `json:"-"`, set from `{account}` only, so a forged body cannot turn a creation into an update. Rules: name required, 255 characters at most, with pyxis's French messages in `rules/` (« Cette valeur ne doit pas être vide. », « Cette chaîne est trop longue. Elle doit avoir au maximum 255 caractères. »). A failure goes back to the form with its errors and input (pyxis re-rendered it with a 422); a success redirects to the list.
+- Search: §7 *Searches in the query string*. `GET /accounts?enabled=…&name=…` read with `r.QueryInto`; « Actif » sends `all`, `yes` or `no` (a blank reads as missing, so « Tout » needs a value), `yes` by default; « Nom » contains, `%` and `_` searched literally (pyxis's `LikeExpression`). The form sits in the page, in a menu block; htmx swaps the list and pushes the URL; without JavaScript it is a plain GET.
+- Fragments: §7 *htmx fragments, the docs' way*. `list` (root `#accounts`) answers the search; `item` (root `#account-{id}`) answers a state change. The item's overlay has its own id (`account-{id}-actions`; pyxis gave both the same, §10).
+- Interface, §7 *Interface built page by page*: components button, card, list and item, long-press trigger, text field and segmented choice (pyxis's form theme, the two widgets used); the menu's Chercher and Ajouter buttons and its search panel; Stimulus controllers `overlay-trigger-long-press` and `search-form` ported to TypeScript, the latter without pyxis's lazy loading (no placeholder, no mutation observer). An overlay swapped out while open releases the page (`overlay-active` removed on disconnect). The grid's « Comptes » link after Statistiques, pyxis's order kept as the other links come. Wording from pyxis's YAML: « Comptes », « Nom », « Actif », « Tout », « Oui », « Non », « Editer », « Désactiver », « Activer », « Valider », « Retour », « Chercher », « Ajouter », « Aucune donnée ».
+- On the way (2026-12-06), 2.1a: the list is a plain `<ul id="accounts">` written by the page, and `components.list-item` the styled card inside each `<li>`, so an item's `<li>` can hold its long-press trigger and its overlay side by side (2.1b); no list component.
+- Sub-steps: 2.1a the list (`FindAccounts`, `Index`, list and item, the grid link); 2.1b create and rename (`CreateOrUpdateAccount`, `GetAccount`, `rules/`, the form and its fields, Ajouter, long press and the item's overlay with Editer); 2.1c disable and enable (the two commands and the rule, `disabledaccounts`, the `item` fragment); 2.1d search (the filters, the search panel and its controller, the segmented choice, the `list` fragment). One commit each.
+
+**To settle**
+
+—
 
 ## 7. Decisions
 
@@ -438,6 +470,7 @@ Periodic entries applied daily at 14:00 (with a target-date option), last year's
 ### Legacy tools and dead code not rewritten (2026-12-06)
 
 Not rewritten: the dev-only `bugr:old-data:import` and `OldBudgetSummaryCommand` (tied to the former « bugr » database), `CsvExtract` (unused), the Messenger `async` and `failed` transports (no app message is asynchronous, no mail nor notification is sent). (deduced from the existing)
+Then (2026-12-06, step 2.1): `FindAccountsQuery`'s `budgetId` and `positiveOrNegativeBalance` filters, used only by a repository test, and that test. (deduced from the existing)
 
 ### Whole app rewritten (2026-12-06)
 
@@ -578,10 +611,36 @@ Not kept: every pyxis component and the six links at once: a catalogue without a
 
 The interface being French only, the rewrite says `<html lang="fr">` and shows its error pages in French, in pyxis's look, where pyxis says `lang="en"` and shows Symfony's English error page. The format of dates is settled in 2.4. (1.6-7, the user)
 
+### Resource routes, state changes as sub-resources (2026-12-06)
+
+Each domain's pages are Laravel resource routes (`route.Resource`: `Index`, `Create`, `Store`, `Edit`, `Update`, named `<resource>.<action>`), so pyxis's URLs change (`/accounts/{id}/update` becomes `PUT /accounts/{account}`); nothing else calls them. A change of state is a sub-resource with its own handler package, as the generated skill's `publishedposts`: `handlers/disabledaccounts`, `Store` disabling and `Destroy` enabling, each with its own command checking its own rule of pyxis's voter. Budgets and periodic entries follow. (2.1-2, 2.1-3, the user)
+Not kept: pyxis's toggle command on `POST …/toggle`: a custom verb the skill rules out, and a double submit toggles twice.
+
+### Every read through the bus, route models included (2026-12-06)
+
+A page reading one model from its route asks the bus (`GetAccount{ID}`, 404 when missing), as every other read, after « la totalité serait le best » (Q2). (2.1-4, the user)
+Not kept: `model.FromRoute` in the handler, the docs' way and the equivalent of pyxis's param converter, which read outside its bus.
+
+### Pyxis's commands bound from the form, validated by the bus only (2026-12-06)
+
+pyxis's `CreateOrUpdate*` commands stay, one per domain (ID 0 creates). The HTTP handler binds the body into the command with `r.Bind`, which does not validate, and the bus validates it once; an id comes only from the route (`json:"-"`). A failure is the docs' one: back to the form with its errors and input (pyxis re-rendered the form with a 422). Validation messages in French, pyxis's wording, through `rules/`. Settles §6 1.5 *To settle*. (2.1-5, the user)
+Not kept: `r.Validate` on the command (validated twice, in the handler and by the bus); a form struct copied into the command (one more type per form); a create and an update command per domain (pyxis's commands no longer one to one).
+
+### Searches in the query string (2026-12-06)
+
+A list's search is a GET on its `Index` with the filters in the query string, read with `r.QueryInto` (the docs' way for a listing page); the form is in the page (a menu block), htmx swaps the list and pushes the URL, so a reload keeps the search. (2.1-6, the user)
+Not kept: pyxis's shared `/search-form?target=…` loaded on opening and its `POST /<resource>/search`.
+
+### htmx fragments, the docs' way (2026-12-06)
+
+A handler answering htmx renders a named block of its view with `.Fragment("<block>")` when the request has `HX-Request`; the block's root element carries the id htmx targets, swapped with `hx-swap="outerHTML"`. Written in each handler; a helper only if the pattern repeats. (2.1-7, the user)
+Not kept: a helper from the first fragment; `hx-select` on full pages (the whole page rendered for one block).
+
 ## 8. Tests
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 2.1a: Feature (`tests/feature/accounts_test.go`): the list shows the active accounts by name, titled « Comptes · Pyxis » with the bank icon, without the disabled one; « Aucune donnée » when no account is active; every page's grid links to the accounts after Statistiques (`home_test.go`). Checks (2026-12-06): on the dev server, `/accounts` lists the two active accounts of three; the bus's `Started` and `Completed` lines of `actions.FindAccounts` carry the request's `request_id`. `make ci` green.
 - 1.6c: Feature (`tests/feature/errors_test.go`, with a test option adding routes that fail as a handler would): an unknown URL answers 404 with `errors.404`, titled « Page introuvable · Pyxis », in the layout; a 403 (`web.Errorf`) shows its message; a form posted cross-site without token answers 419 « Session expirée »; a server failure with `APP_DEBUG=false` answers « Erreur serveur » without its cause; another 4xx (a POST on `/`, 405) answers the fallback « Requête refusée ». Checks (2026-12-06), Playwright on the dev server: `window.htmx` loaded, the 422 rule first; an htmx POST carries `X-CSRF-TOKEN` equal to the `meta` and `HX-Request`, and reaches the router (405, not 419); the 404 page in pyxis's look. `make ci` green.
 - 1.6b: Feature (`tests/feature/home_test.go`): the home page's title in pyxis's pill with the statistics icon; every page has the favicons, the CSRF `meta`, the logo triggering the overlay, the overlay with the catchphrase and the Statistiques link. Unit (`resources/icons_test.go`): an icon found by its name, an unknown one an error. Checks (2026-12-06): `npm run build` versions the CSS, the JS, Font Awesome, Fredoka and the two images; with Playwright 1.65.2 in its container (Chromium, 412×915, the host network), on the dev server then on the production image run against the dev database (port 8081): the font is Fredoka, the overlay is closed, opens on the logo, closes on the cross; no console error, no failed request; the screenshots match pyxis's (`ressources/capture3.jpg` for the open menu). The trigger wraps an absolutely positioned logo, so it has no size of its own: the check clicks the logo, as a user does. `make ci` green.
 - 1.6a: Feature (`tests/feature/home_test.go`): `/` renders the `home` view, `lang="fr"`, titled « Statistiques · Pyxis ». Checks (2026-12-06): in dev, `/` served by the Go view with Vite's CSS from the dev server; `make ci` green (`tsc` and `vp check` without React, the image builds its assets, the smoke test passes on `/`); `npm audit`: one high vulnerability left (`ws` 8.22.2, through `vite-plus` and `@vitest/browser`, a dev tool absent from the image), three with the skeleton.
@@ -651,3 +710,6 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - Heavy images: the menu logo `logo2.png` weighs 2 MB for 64 px, the background `bg.png` 4 MB; copied as they are.
 - `overlay.js` removes in `disconnect` listeners other than those added in `connect` (each `bind` makes a new function): they are never removed.
 - The Account and Budget front controllers add a « success » flash message, but the toast container is commented out in `base.html.twig`: the messages are never shown.
+- `FindAccountsQuery`'s `budgetId` and `positiveOrNegativeBalance` filters are used only by `AccountRepositoryTest`, never by the app.
+- An account's list item and its overlay share one id (`account_list_item_<id>`); the long press works only because the overlay compares ids rather than looking the element up.
+- `AccountVoter` is untested (`// TODO: Add test for it`).

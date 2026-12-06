@@ -50,5 +50,6 @@
 {{define "navigation"}}
 <div class="overlay-grid">
     {{template "components.grid-action-button" (dict "URL" (route "home") "Icon" "statistics" "Label" "Statistiques")}}
+    {{template "components.grid-action-button" (dict "URL" (route "accounts.index") "Icon" "account" "Label" "Comptes")}}
 </div>
 {{end}}
