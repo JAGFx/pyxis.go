@@ -19,4 +19,6 @@ var Handlers = []cqs.Handler{
 	cqs.HandleCommand(disableBudget),
 	cqs.HandleCommand(enableBudget),
 	cqs.HandleQuery(findAssignments),
+	cqs.HandleQuery(getAssignment),
+	cqs.HandleCommand(createOrUpdateAssignment),
 }

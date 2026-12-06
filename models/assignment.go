@@ -15,6 +15,7 @@ type Assignment struct {
 	Account       *Account `json:"account,omitzero" model:"belongs_to"`
 	Entries       []Entry  `json:"entries,omitzero" model:"has_many"`
 	EntriesAmount *int64   `json:"entries_amount,omitzero" model:"sum=entries.amount"`
+	HasEntries    *bool    `json:"has_entries,omitzero" model:"exists=entries"`
 }
 
 // Balance is the money of the assignment: its starting amount plus its linked entries, read with

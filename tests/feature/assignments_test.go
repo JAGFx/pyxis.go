@@ -2,7 +2,11 @@ package feature_test
 
 import (
 	"fmt"
+	"net/url"
 	"testing"
+
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
 
 	"app/database/factories"
 	"app/models"
@@ -104,4 +108,216 @@ func TestTheAssignmentsListSaysWhenThereIsNoAssignment(t *testing.T) {
 	client := tests.New(t)
 
 	client.Get("/assignments").AssertOK().AssertSee("Aucune donnée")
+}
+
+// funded makes an active account holding cents, from one entry without budget.
+func funded(client *laraveltest.Client, name string, cents int64) models.Account {
+	account := client.Create(factories.Account, func(account *models.Account) { account.Name = name })
+	if cents != 0 {
+		client.Create(factories.Entry.For("account", account), func(entry *models.Entry) { entry.Amount = cents })
+	}
+
+	return account
+}
+
+func assignmentForm(account models.Account, name, amount, target string) url.Values {
+	return url.Values{"account": {fmt.Sprint(account.ID)}, "name": {name}, "amount": {amount}, "target": {target}}
+}
+
+func TestTheAssignmentsListLinksToTheNewAssignmentFormAndToEachAssignmentActions(t *testing.T) {
+	client := tests.New(t)
+	assignment := client.Create(factories.Assignment, func(assignment *models.Assignment) { assignment.Name = "Vacances" })
+
+	client.Get("/assignments").AssertOK().
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/assignments/create">`).
+		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="assignment-%d-actions"`, assignment.ID)).
+		AssertSeeInOrder(
+			fmt.Sprintf(`<div id="assignment-%d-actions" data-controller="overlay"`, assignment.ID),
+			`<h3 class="text-xl text-center p-2">Vacances</h3>`,
+			fmt.Sprintf(`href="http://example.com/assignments/%d/edit"`, assignment.ID),
+			"<small>Editer</small>",
+		)
+}
+
+func TestAnAssignmentIsCreatedOnAnActiveAccount(t *testing.T) {
+	client := tests.New(t)
+	livretA := funded(client, "Livret A", 20000)
+	ldds := funded(client, "LDDS", 0)
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Name, account.Enabled = "Compte clos", false })
+
+	client.Get("/assignments/create").AssertOK().AssertViewIs("assignments.form").
+		AssertSee(`<i class="fa-solid fa-bank"></i>`).
+		AssertSee(`<p class="text-muted text-sm leading-4">Ajouter</p>`).
+		AssertSee(`action="http://example.com/assignments"`).
+		AssertSeeInOrder(
+			`<span>Compte</span>`,
+			`<select id="account" name="account" required`,
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">LDDS</option>`, ldds.ID),
+			fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white">Livret A</option>`, livretA.ID),
+			"</select>",
+			`<span>Montant de départ</span>`,
+			`<input type="number" step="0.01" id="amount" name="amount" value="0.00" required`,
+			`<span>Objectif</span>`,
+			"</label>",
+			`<input type="number" step="0.01" id="target" name="target" value=""`+"\n",
+		).
+		AssertDontSee("selected").
+		AssertDontSee(fmt.Sprintf(`value="%d"`, closed.ID)).
+		AssertDontSee(`name="_method"`)
+
+	client.From("/assignments/create").Post("/assignments", assignmentForm(livretA, "Voiture", "150", "")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"account_id": livretA.ID, "name": "Voiture", "amount": 15000, "target": nil})
+
+	// An envelope filled over time: no starting amount, a target.
+	client.From("/assignments/create").Post("/assignments", assignmentForm(ldds, "Vacances", "0", "2000")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"account_id": ldds.ID, "name": "Vacances", "amount": 0, "target": 200000})
+}
+
+func TestAnAssignmentNeedsAnActiveAccountANameAndValidAmounts(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 1000000)
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Enabled = false })
+	for _, tc := range []struct {
+		account, name, amount, target, field, message string
+	}{
+		{"", "Vacances", "10", "", "account", "Le choix sélectionné est invalide."},
+		{fmt.Sprint(closed.ID), "Vacances", "10", "", "account", "Le choix sélectionné est invalide."},
+		{"999", "Vacances", "10", "", "account", "Le choix sélectionné est invalide."},
+		{fmt.Sprint(account.ID), "", "10", "", "name", "Cette valeur ne doit pas être vide."},
+		{fmt.Sprint(account.ID), "Vacances", "-0.01", "", "amount", "Cette valeur doit être supérieure ou égale à zéro."},
+		{fmt.Sprint(account.ID), "Vacances", "12.345", "", "amount", "Veuillez saisir un montant valide."},
+		{fmt.Sprint(account.ID), "Vacances", "10", "0", "target", "Cette valeur doit être strictement positive."},
+		{fmt.Sprint(account.ID), "Vacances", "10", "-500", "target", "Cette valeur doit être strictement positive."},
+		{fmt.Sprint(account.ID), "Vacances", "10", "2000.001", "target", "Veuillez saisir un montant valide."},
+	} {
+		client.From("/assignments/create").
+			Post("/assignments", url.Values{"account": {tc.account}, "name": {tc.name}, "amount": {tc.amount}, "target": {tc.target}}).
+			AssertRedirectBackWithErrors(tc.field).
+			AssertSee(tc.message).
+			AssertSee(`id="amount" name="amount" value="` + tc.amount + `" required`).
+			AssertSee(`id="target" name="target" value="` + tc.target + `"`)
+	}
+
+	client.AssertDatabaseCount("assignments", 0)
+}
+
+func TestAnAssignmentCannotSetAsideMoreThanItsAccountHasLeft(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 100000)
+	client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Amount = 80000 })
+
+	client.From("/assignments/create").Post("/assignments", assignmentForm(account, "Second", "300", "")).
+		AssertRedirectBackWithErrors("amount").
+		AssertSee("Ce montant doit être inférieur ou égal au montant encore disponible sur le compte (200.00 €)").
+		AssertSee(fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Livret A</option>`, account.ID))
+	client.AssertDatabaseCount("assignments", 1)
+
+	client.From("/assignments/create").Post("/assignments", assignmentForm(account, "Second", "200", "")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseCount("assignments", 2)
+}
+
+func TestAChangedAssignmentIsNotCountedTwice(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 100000)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Amount = 80000 })
+	update := fmt.Sprintf("/assignments/%d", assignment.ID)
+
+	client.Post(update, with(assignmentForm(account, "Relevée", "1000", ""), "_method", "PUT")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"id": assignment.ID, "name": "Relevée", "amount": 100000})
+}
+
+func TestTheLinkedEntriesOfAnAssignmentCountInItsLimit(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 100000)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Amount = 80000 })
+	client.Create(factories.Entry.For("account", account), func(entry *models.Entry) { entry.Amount, entry.AssignmentID = -30000, &assignment.ID })
+	edit, update := fmt.Sprintf("/assignments/%d/edit", assignment.ID), fmt.Sprintf("/assignments/%d", assignment.ID)
+
+	// The account holds 700, the linked entries -300: a starting amount of 1 000 gives a balance of 700, the most.
+	client.From(edit).Post(update, with(assignmentForm(account, "Relevée", "1000", ""), "_method", "PUT")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"id": assignment.ID, "amount": 100000})
+
+	client.From(edit).Post(update, with(assignmentForm(account, "Trop", "1000.01", ""), "_method", "PUT")).
+		AssertRedirectBackWithErrors("amount").
+		AssertSee("Ce montant doit être inférieur ou égal au montant encore disponible sur le compte (1 000.00 €)")
+	client.AssertDatabaseHas("assignments", db.Values{"id": assignment.ID, "name": "Relevée", "amount": 100000})
+}
+
+func TestAnAssignmentMovesToAnotherAccountOnlyWithoutLinkedEntries(t *testing.T) {
+	client := tests.New(t)
+	from, to := funded(client, "Livret A", 500000), funded(client, "LDDS", 30000)
+	free := client.Create(factories.Assignment.For("account", from), func(assignment *models.Assignment) { assignment.Amount = 10000 })
+	used := client.Create(factories.Assignment.For("account", from), func(assignment *models.Assignment) { assignment.Amount = 10000 })
+	client.Create(factories.Entry.For("account", from), func(entry *models.Entry) { entry.Amount, entry.AssignmentID = -5000, &used.ID })
+
+	client.Post(fmt.Sprintf("/assignments/%d", free.ID), with(assignmentForm(to, "Déplacée", "250", ""), "_method", "PUT")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"id": free.ID, "account_id": to.ID, "amount": 25000})
+
+	edit := fmt.Sprintf("/assignments/%d/edit", used.ID)
+	client.From(edit).Post(fmt.Sprintf("/assignments/%d", used.ID), with(assignmentForm(to, "Déplacée", "100", ""), "_method", "PUT")).
+		AssertRedirectBackWithErrors("account").
+		AssertSee("Le compte ne peut pas changer : des entrées sont liées à cette affectation.").
+		AssertDontSee("montant encore disponible")
+	client.AssertDatabaseHas("assignments", db.Values{"id": used.ID, "account_id": from.ID})
+}
+
+func TestAnAssignmentIsChanged(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 500000)
+	funded(client, "LDDS", 0)
+	target := int64(200000)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) {
+		assignment.Name, assignment.Amount, assignment.Target = "Vacances", 80000, &target
+	})
+	edit := fmt.Sprintf("/assignments/%d/edit", assignment.ID)
+
+	client.Get(edit).AssertOK().AssertViewIs("assignments.form").
+		AssertSee(`<p class="text-muted text-sm leading-4">Vacances</p>`).
+		AssertSee(fmt.Sprintf(`action="http://example.com/assignments/%d"`, assignment.ID)).
+		AssertSee(`<input type="hidden" name="_method" value="PUT">`).
+		AssertSee(fmt.Sprintf(`<option value="%d" class="text-gray-900 bg-white" selected>Livret A</option>`, account.ID)).
+		AssertSee(`<input type="text" id="name" name="name" value="Vacances" required`).
+		AssertSee(`<input type="number" step="0.01" id="amount" name="amount" value="800.00" required`).
+		AssertSee(`<input type="number" step="0.01" id="target" name="target" value="2000.00"`)
+
+	client.From(edit).Post(fmt.Sprintf("/assignments/%d", assignment.ID), with(assignmentForm(account, "Vacances d'été", "1250.5", ""), "_method", "PUT")).
+		AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseHas("assignments", db.Values{"id": assignment.ID, "name": "Vacances d'été", "amount": 125050, "target": nil})
+}
+
+func TestAnUnknownAssignmentIsNotFound(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 100000)
+
+	client.Get("/assignments/999/edit").AssertNotFound().AssertSee("Page introuvable")
+	client.Get("/assignments/abc/edit").AssertNotFound()
+	client.Post("/assignments/999", with(assignmentForm(account, "Vacances", "10", ""), "_method", "PUT")).AssertNotFound()
+	client.AssertDatabaseCount("assignments", 0)
+}
+
+func TestAnIDSentWithANewAssignmentDoesNotChangeAnother(t *testing.T) {
+	client := tests.New(t)
+	account := funded(client, "Livret A", 100000)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) {
+		assignment.Name, assignment.Amount = "Vacances", 0
+	})
+
+	client.Post("/assignments", with(assignmentForm(account, "Noël", "10", ""), "id", fmt.Sprint(assignment.ID))).
+		AssertRedirectToRoute("assignments.index")
+
+	client.AssertDatabaseHas("assignments", db.Values{"id": assignment.ID, "name": "Vacances"})
+	client.AssertDatabaseHas("assignments", db.Values{"name": "Noël", "amount": 1000})
+}
+
+// with returns the form with one more field.
+func with(form url.Values, key, value string) url.Values {
+	form.Set(key, value)
+
+	return form
 }

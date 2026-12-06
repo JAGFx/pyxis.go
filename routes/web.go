@@ -43,7 +43,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/budgets/{budget}/cash-flows", budgetcashflows.Index).Name("budgets.cash-flows.index")
 
 	route.Resource("assignments", routing.Resource{
-		Index: assignments.Index,
+		Index:  assignments.Index,
+		Create: assignments.Create,
+		Store:  assignments.Store,
+		Edit:   assignments.Edit,
+		Update: assignments.Update,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

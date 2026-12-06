@@ -1,0 +1,30 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Affectations"}}{{end}}
+
+{{define "content"}}
+{{/* The account icon, as pyxis's form */}}
+{{template "components.page-title" (dict "Icon" "account" "Label" "Affectations" "Detail" (or .Assignment.Name "Ajouter") "Before" (render "back" .))}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "back"}}
+{{template "components.button" (dict "Href" (route "assignments.index") "Icon" "back" "Color" "acrylic")}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{if .Assignment.ID}}{{route "assignments.update" "assignment" .Assignment.ID}}{{else}}{{route "assignments.store"}}{{end}}">
+    {{csrfField}}
+    {{if .Assignment.ID}}{{methodField "PUT"}}{{end}}
+
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions)}}
+    {{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Required" true "Value" (old "name" .Assignment.Name))}}
+    {{template "components.field-text" (dict "Name" "amount" "Label" "Montant de départ" "Required" true "Type" "number" "Step" "0.01" "Suffix" "€" "Value" (old "amount" .Amount))}}
+    {{template "components.field-text" (dict "Name" "target" "Label" "Objectif" "Type" "number" "Step" "0.01" "Suffix" "€" "Value" (old "target" .Target))}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}
