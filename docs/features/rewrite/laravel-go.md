@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 1.2a done: `make image` builds a 42 MB production image that serves the app. Next: 1.2b (wait for the database, back it up, migrate at start). Blocked: nothing.
+> **Status (2026-12-06):** 1.2b done: at start the image waits for the database, dumps it into `BACKUP_DIR` before pending migrations, migrates, then serves. Next: 1.2c (scheduler container, production-like compose, README). Blocked: nothing.
 
 ## Plan
 
@@ -16,7 +16,7 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | Done | |
 | 1.2 | Une image de production autosuffisante se construit | 1.1 | Validated | |
 | 1.2a | L'image de prod se construit | — | Done | |
-| 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | To do | |
+| 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | Done | |
 | 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | To do | |
 | 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
@@ -260,13 +260,15 @@ Whoever runs the app starts one published image and gets the app, as with pyxis 
 **Decided**
 
 - Build: all in `docker/Dockerfile`, target `prod`: stage `assets` (Node: `npm ci`, `npm run build` into `public/build`), stage `build` (Go: modules in a cached layer, then `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w"`, a static binary holding views and migrations), final stage on alpine with the binary, `public/` and `storage/` beside it, a non-root user, `SERVER_HOST=0.0.0.0`, port 8000. Same build locally and in the CI.
-- Start (`docker/entrypoint.sh`, as pyxis's): wait for the database by looping on `./app migrate:status`; when `BACKUP_DIR` is set and migrations are pending, `mariadb-dump` gzipped, the last `BACKUP_RETENTION` (10) kept, credentials read from `DATABASE_URL` (percent-encoded characters not decoded, documented); `./app migrate --force` unless `RUN_MIGRATIONS=0`; then `exec` the command under `tini`.
+- Start (`docker/entrypoint.sh`, as pyxis's): wait for the database by looping on `./app migrate:status`; when `BACKUP_DIR` is set and migrations are pending, `mariadb-dump` gzipped, the last `BACKUP_RETENTION` (10) kept, credentials read from `DATABASE_URL` (percent-encoded characters decoded: first left undecoded and documented, then decoded on the way, 2026-12-06); `./app migrate --force` unless `RUN_MIGRATIONS=0`; then `exec` the command under `tini`.
 - Scheduler: the same image with `./app schedule:work` and `RUN_MIGRATIONS=0`; ticks are not a scheduler (the docs send time-of-day work to the scheduler). Fallback if `schedule:work` misbehaves: `supercronic` running `./app schedule:run` in that container. No queue worker: no asynchronous work.
 - Configuration through the environment only, no `.env` in the image (`APP_ENV=production`, `APP_DEBUG=false`, `APP_KEY`, `APP_URL`, `DATABASE_URL`, `TRUSTED_PROXIES`); in production Laravel answers only `APP_URL`'s host.
 - No `HEALTHCHECK` in the image, as pyxis (the scheduler container serves no page); `/up` documented for the platform.
 - OCI labels (source, licence, version, revision, created) from build arguments, platform `linux/amd64`.
 - Local check: `docker/compose.prod.yaml` (database, app, scheduler from the production image, production settings), also the model for the server; `make image` builds the image.
 - On the way (2026-12-06): the image sets in `ENV` the settings where the skeleton's `.env.example` and the framework defaults differ (`SESSION_DRIVER=database`, `CACHE_STORE=database`; without them, cookie sessions and an in-memory cache), plus `APP_NAME=Pyxis`, `APP_ENV=production`, `APP_DEBUG=false`, `SERVER_HOST=0.0.0.0`: whoever runs it gives `APP_KEY`, `APP_URL`, `DATABASE_URL`. Alpine 3.25, user `pyxis` (uid 10001) owning only `storage/`, the binary read-only. The assets stage copies only the frontend inputs (`package*.json`, `vite.config.ts`, `tsconfig.json`, `resources/`, `public/`), so a Go change does not rebuild them; Go modules in their own layer, the Go build cache in a BuildKit cache mount. No `source` label until the GitHub repository exists; version, revision and date are build arguments (`make image` passes `git describe`, the commit, the UTC date).
+
+- On the way (2026-12-06), 1.2b: `docker/entrypoint.sh` installed as `entrypoint` under `/sbin/tini`; pending migrations read from `migrate:status` (a status other than `ran`); the dump is written to `<file>.part` then renamed, so a failed dump is never counted in the retention; file names in UTC (`pyxis-20261206-114046.sql.gz`); a failed dump or migration stops the container before it serves. Every command of the image goes through this start, as pyxis's: a one-off command without a database runs with `--entrypoint ./app`. The MariaDB client brings the image from 42 to 88 MB.
 
 **To settle**
 
@@ -408,6 +410,7 @@ Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, whic
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.2b: Checks (2026-12-06), on a throwaway MySQL 8.2 with a non-root user whose password needs encoding (`p@ss:w/rd%`, given as `p%40ss%3Aw%2Frd%25`): started together with the database, the app waits (about 20 s, the reason shown every fifth attempt), dumps, runs the 3 migrations, serves `/up`; restarted, « No migration to run » and no dump; one migration made pending (its tables dropped, its row deleted) with 3 older dumps and `BACKUP_RETENTION=2`: dump with the existing tables and rows, migration run, 2 dumps left; `RUN_MIGRATIONS=0`: no dump, the migration still pending; wrong password: « Access denied » shown, waits; `BACKUP_DIR` not writable: exits 1 before migrating; a migration in conflict: exits 1; `docker stop` under tini in 0.2 s, exit 0. shellcheck clean (it caught a `pipefail` race on `grep -q`, fixed).
 - 1.2a: Checks (2026-12-06), no Go test (no app code): `make image` builds in about 30 s from scratch, under 3 s cached; image 41.8 MB (binary 31 MB, `public/` 0.7 MB), labels set, runs as uid 10001. Started against the dev database with `APP_KEY`, `APP_URL`, `DATABASE_URL` only: `/up` and `/` 200, the five compiled assets and the favicon 200, no reference to the Vite dev server, a request for another host than `APP_URL`'s answered 400, no error in the logs; `docker stop` returns in under a second (the binary is PID 1 and handles SIGTERM).
 - 1.1: Feature: the skeleton's tests green on MySQL 8.2 (`bin/go test ./...`, test copy `pyxis_test_1` created). Checks (2026-12-06): `make init` from scratch (no `.env`, fresh volumes) in about a minute, then `/up` and `/` answer 200, Vite serves on 5173, a saved `.go` file rebuilds and restarts the server and the worker (air; a bare `touch` does not), no error in the logs; `make lint` green.
 
@@ -415,7 +418,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 
 ### Before
 
-—
+- [ ] The backup directory mounted on `BACKUP_DIR` is writable by uid 10001 (the image's `pyxis` user; pyxis's ran as another user) (1.2b).
 
 ### Deploy
 
@@ -446,6 +449,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - `laravel new --go` has no option at all (the PHP flavor has starter kits, database, no-node…).
 - The skeleton's dev scripts make air warn « build.bin is deprecated »; `npm ci` warns that two packages of the welcome page (`@vgpu/adapter-node`, `webgpu`) have install scripts not allowed. Both left as generated; the welcome page leaves in 1.6.
 - Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
+- `migrate:status` fails when the database does not exist (« run `migrate` to create it ») while `migrate --force` creates it: the start of the image waits on `migrate:status`, so the database must exist beforehand (the MySQL image creates it from `MYSQL_DATABASE`).
 - The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
 
 ### Pyxis findings (not fixed)

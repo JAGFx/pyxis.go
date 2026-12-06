@@ -76,7 +76,12 @@ LABEL org.opencontainers.image.title="pyxis.go" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${CREATED}"
 
-RUN addgroup -S -g 10001 pyxis && adduser -S -D -H -u 10001 -G pyxis pyxis
+# tini forwards signals and reaps the scheduler's processes; the MariaDB client dumps the database
+# before migrations (entrypoint.sh), its connector brings MySQL 8's caching_sha2_password.
+RUN apk add --no-cache tini mariadb-client mariadb-connector-c \
+    && addgroup -S -g 10001 pyxis && adduser -S -D -H -u 10001 -G pyxis pyxis
+
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint
 
 WORKDIR /app
 COPY --from=build /out/app ./app
@@ -96,4 +101,5 @@ ENV APP_NAME=Pyxis \
 
 USER 10001:10001
 EXPOSE 8000
+ENTRYPOINT ["/sbin/tini", "--", "entrypoint"]
 CMD ["./app"]
