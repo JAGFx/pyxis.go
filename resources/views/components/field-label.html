@@ -1,5 +1,5 @@
 {{- /* pyxis's form label: the field's name, with a red dot when it is required. */ -}}
-<label for="{{.Name}}" class="ms-4 flex justify-start items-center space-x-2 text-sm font-medium text-primary mb-1">
+<label for="{{or .ID .Name}}" class="ms-4 flex justify-start items-center space-x-2 text-sm font-medium text-primary mb-1">
     <span>{{.Label}}</span>
     {{- if .Required}}
     <div class="flex h-1.5 w-1.5 relative items-center">

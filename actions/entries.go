@@ -27,16 +27,36 @@ var ErrFlaggedEntry = web.Errorf(http.StatusForbidden, "Une entrée étiquetée 
 const WithoutFlag models.EntryFlag = "none"
 
 // FindEntries reads a page of entries, newest first, each with its account and budget: those carrying any of Flags,
-// or every entry when Flags is empty.
+// or every entry when Flags is empty; and, when given, only those whose name contains Name, whatever its case, of the
+// Type, on the account AccountID and on the budget BudgetID.
 type FindEntries struct {
 	cqs.Returns[*pagination.Paginator[models.Entry]]
 
-	Flags []models.EntryFlag
-	Page  pagination.Page
+	Name      string
+	Type      models.EntryType
+	Flags     []models.EntryFlag
+	AccountID int64
+	BudgetID  int64
+	Page      pagination.Page
 }
 
 func findEntries(ctx context.Context, query FindEntries) (*pagination.Paginator[models.Entry], error) {
 	entries := model.Query[models.Entry]().With("account").With("budget").Latest("created_at").Latest("id")
+	if query.Name != "" {
+		entries = entries.WhereLike("name", contains(query.Name), false)
+	}
+	switch query.Type {
+	case models.TypeForecast:
+		entries = entries.WhereNotNull("budget_id")
+	case models.TypeSpent:
+		entries = entries.WhereNull("budget_id")
+	}
+	if query.AccountID != 0 {
+		entries = entries.WhereEq("account_id", query.AccountID)
+	}
+	if query.BudgetID != 0 {
+		entries = entries.WhereEq("budget_id", query.BudgetID)
+	}
 	if len(query.Flags) > 0 {
 		entries = entries.WhereGroup(func(flagged *model.Builder[models.Entry]) *model.Builder[models.Entry] {
 			for _, flag := range query.Flags {

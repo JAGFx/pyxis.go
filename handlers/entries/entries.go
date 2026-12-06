@@ -2,6 +2,8 @@ package entries
 
 import (
 	"fmt"
+	"net/url"
+	"slices"
 	"strconv"
 
 	"go.laravel.com/numeric"
@@ -14,21 +16,102 @@ import (
 )
 
 type index struct {
-	Entries *pagination.Paginator[models.Entry]
+	Entries  *pagination.Paginator[models.Entry]
+	Accounts []models.Account
+	Budgets  []models.Budget
+	Search   search
 }
 
-// Index lists the entries without flag, six per page as pyxis; htmx gets the list alone.
+// AccountOptions are the active accounts to search the entries of, by name.
+func (i index) AccountOptions() []option {
+	return accountOptions(i.Accounts)
+}
+
+// BudgetOptions are the active budgets to search the entries of, by name.
+func (i index) BudgetOptions() []option {
+	return budgetOptions(i.Budgets)
+}
+
+// FlagOptions are the flags to search by, « Sans étiquette » first for the entries without any.
+func (i index) FlagOptions() []option {
+	options := []option{{Value: string(actions.WithoutFlag), Label: "Sans étiquette"}}
+	for _, flag := range models.Flags {
+		options = append(options, option{Value: string(flag), Label: flag.Label()})
+	}
+
+	return options
+}
+
+// search is the list's search form, from the query string: Account and Budget are ids, 0 for all; Flags is nil when
+// the URL has none, the list without search.
+type search struct {
+	Name    string             `json:"name"`
+	Type    models.EntryType   `json:"type"`
+	Flags   []models.EntryFlag `json:"flags"`
+	Account int64              `json:"account"`
+	Budget  int64              `json:"budget"`
+}
+
+// anyFlag, always sent by the search form among the flags, tells a search without flag chosen, which shows every
+// entry, from the list without search, which shows the entries without flag; a blank value would not do, Laravel
+// dropping a list that holds one.
+const anyFlag models.EntryFlag = "all"
+
+// ChosenFlags are the flags the entries are searched by: none at all without search, as pyxis's list; those chosen
+// otherwise, every entry when none is.
+func (s search) ChosenFlags() []models.EntryFlag {
+	if s.Flags == nil {
+		return []models.EntryFlag{actions.WithoutFlag}
+	}
+
+	return slices.DeleteFunc(slices.Clone(s.Flags), func(flag models.EntryFlag) bool { return flag == anyFlag })
+}
+
+// AccountValue is the value of the search's Compte field: blank for all.
+func (s search) AccountValue() string {
+	return id(s.Account)
+}
+
+// BudgetValue is the value of the search's Budget field: blank for all.
+func (s search) BudgetValue() string {
+	return id(s.Budget)
+}
+
+// query is the search for the page links, without its blank fields.
+func (s search) query() url.Values {
+	query := url.Values{"name": {s.Name}, "type": {string(s.Type)}, "account": {s.AccountValue()}, "budget": {s.BudgetValue()}}
+	for _, flag := range s.Flags {
+		query.Add("flags[]", string(flag))
+	}
+
+	return query
+}
+
+// Index lists the entries searched, without flag by default, six per page as pyxis; htmx gets the list alone, for a
+// search or a page.
 func Index(r *web.Request) *web.Response {
-	entries, err := cqs.Ask(r, actions.FindEntries{Flags: []models.EntryFlag{actions.WithoutFlag}, Page: r.Page(6)})
+	var search search
+	if err := r.QueryInto(&search); err != nil {
+		return web.Fail(err)
+	}
+	entries, err := cqs.Ask(r, actions.FindEntries{
+		Name: search.Name, Type: search.Type, Flags: search.ChosenFlags(), AccountID: search.Account, BudgetID: search.Budget,
+		Page: r.Page(6),
+	})
 	if err != nil {
 		return web.Fail(err)
 	}
-	view := web.View("entries.index", index{Entries: entries.OnEachSide(1)})
+	entries = entries.OnEachSide(1).Appends(search.query())
 	if r.Header.Get("HX-Request") != "" {
-		view = view.Fragment("list")
+		return web.View("entries.index", index{Entries: entries}).Fragment("list").WithHeader("Vary", "HX-Request")
+	}
+	accounts, budgets, err := choices(r)
+	if err != nil {
+		return web.Fail(err)
 	}
 
-	return view.WithHeader("Vary", "HX-Request")
+	return web.View("entries.index", index{Entries: entries, Accounts: accounts, Budgets: budgets, Search: search}).
+		WithHeader("Vary", "HX-Request")
 }
 
 type form struct {
@@ -46,18 +129,26 @@ type option struct {
 
 // AccountOptions are the active accounts the entry may sit on, by name.
 func (f form) AccountOptions() []option {
-	options := make([]option, len(f.Accounts))
-	for i, account := range f.Accounts {
+	return accountOptions(f.Accounts)
+}
+
+// BudgetOptions are the active budgets an entry may provision, by name.
+func (f form) BudgetOptions() []option {
+	return budgetOptions(f.Budgets)
+}
+
+func accountOptions(accounts []models.Account) []option {
+	options := make([]option, len(accounts))
+	for i, account := range accounts {
 		options[i] = option{Value: strconv.FormatInt(account.ID, 10), Label: account.Name}
 	}
 
 	return options
 }
 
-// BudgetOptions are the active budgets an entry may provision, by name.
-func (f form) BudgetOptions() []option {
-	options := make([]option, len(f.Budgets))
-	for i, budget := range f.Budgets {
+func budgetOptions(budgets []models.Budget) []option {
+	options := make([]option, len(budgets))
+	for i, budget := range budgets {
 		options[i] = option{Value: strconv.FormatInt(budget.ID, 10), Label: budget.Name}
 	}
 
@@ -181,12 +272,7 @@ func Update(r *web.Request) *web.Response {
 // edit shows the form of the entry with the active accounts and budgets to choose from and, for a new entry, the
 // assignments of its account, the first account's when it has none yet.
 func edit(r *web.Request, entry models.Entry) *web.Response {
-	enabled := true
-	accounts, err := cqs.Ask(r, actions.FindAccounts{Enabled: &enabled})
-	if err != nil {
-		return web.Fail(err)
-	}
-	budgets, err := cqs.Ask(r, actions.FindBudgets{Enabled: &enabled})
+	accounts, budgets, err := choices(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -201,6 +287,18 @@ func edit(r *web.Request, entry models.Entry) *web.Response {
 	}
 
 	return web.View("entries.form", view)
+}
+
+// choices are the active accounts and budgets the fields offer, by name.
+func choices(r *web.Request) ([]models.Account, []models.Budget, error) {
+	enabled := true
+	accounts, err := cqs.Ask(r, actions.FindAccounts{Enabled: &enabled})
+	if err != nil {
+		return nil, nil, err
+	}
+	budgets, err := cqs.Ask(r, actions.FindBudgets{Enabled: &enabled})
+
+	return accounts, budgets, err
 }
 
 // assignmentsOf are the assignments of the account, none without one.

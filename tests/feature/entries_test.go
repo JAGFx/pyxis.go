@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
+	"go.laravel.com/pagination"
 	"go.laravel.com/webtest"
 
 	"app/database/factories"
@@ -180,7 +182,7 @@ func TestTheEntriesListLinksToTheNewEntryFormAndToEachEntryActions(t *testing.T)
 	entry := client.Create(factories.Entry, func(entry *models.Entry) { entry.Name = "Courses" })
 
 	client.Get("/entries").AssertOK().
-		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/entries/create">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/entries/create">`).
 		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="entry-%d-actions"`, entry.ID)).
 		AssertSeeInOrder(
 			fmt.Sprintf(`<div id="entry-%d-actions" data-controller="overlay"`, entry.ID),
@@ -539,4 +541,196 @@ func TestARemovedEntryGivesItsAmountBackToItsAssignment(t *testing.T) {
 	client.Delete(fmt.Sprintf("/entries/%d", hotel.ID)).AssertRedirectToRoute("entries.index")
 	enter("Train", "-50").AssertRedirectToRoute("entries.index")
 	client.AssertDatabaseHas("entries", db.Values{"name": "Train", "assignment_id": assignment.ID})
+}
+
+// listed are the names of the entries a page of the list shows, in order.
+func listed(t *testing.T, client *laraveltest.Client, query string) []string {
+	t.Helper()
+	var names []string
+	client.Get("/entries"+query).AssertOK().
+		AssertViewWhere("Entries", func(entries *pagination.Paginator[models.Entry]) bool {
+			for _, entry := range entries.Items() {
+				names = append(names, entry.Name)
+			}
+			return true
+		})
+
+	return names
+}
+
+func TestTheEntriesAreSearchedByNameTypeAccountAndBudget(t *testing.T) {
+	client := tests.New(t)
+	livretA := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	ldds := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	vacances := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Vacances" })
+	impots := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Impôts" })
+	day := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
+	for i, entry := range []struct {
+		name    string
+		account models.Account
+		budget  *models.Budget
+	}{
+		{"Courses 100%", livretA, nil},
+		{"Courses_bio", ldds, nil},
+		{"Hôtel", livretA, &vacances},
+		{"Train", ldds, &vacances},
+		{"Taxe foncière", livretA, &impots},
+	} {
+		client.Create(factories.Entry.For("account", entry.account), func(created *models.Entry) {
+			created.Name, created.CreatedAt = entry.name, day.Add(-time.Duration(i)*time.Hour)
+			if entry.budget != nil {
+				created.BudgetID = &entry.budget.ID
+			}
+		})
+	}
+	all := []string{"Courses 100%", "Courses_bio", "Hôtel", "Train", "Taxe foncière"}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", all},
+		{"?name=COURSES", []string{"Courses 100%", "Courses_bio"}},
+		{"?name=100%25", []string{"Courses 100%"}},
+		{"?name=s_b", []string{"Courses_bio"}},
+		{"?type=forecast", []string{"Hôtel", "Train", "Taxe foncière"}},
+		{"?type=spent", []string{"Courses 100%", "Courses_bio"}},
+		{"?type=", all},
+		{"?type=other", all},
+		{fmt.Sprintf("?account=%d", ldds.ID), []string{"Courses_bio", "Train"}},
+		{fmt.Sprintf("?budget=%d", vacances.ID), []string{"Hôtel", "Train"}},
+		{fmt.Sprintf("?account=%d&budget=%d", livretA.ID, vacances.ID), []string{"Hôtel"}},
+		{fmt.Sprintf("?account=%d&type=spent&name=courses", livretA.ID), []string{"Courses 100%"}},
+		{"?account=abc&budget=", all},
+		{"?account=999", nil},
+		{"?name=Voiture", nil},
+	} {
+		if names := listed(t, client, search.query); !slices.Equal(names, search.want) {
+			t.Errorf("/entries%s listed %q, want %q", search.query, names, search.want)
+		}
+	}
+}
+
+func TestTheEntriesAreSearchedByFlagsEachShownAsABadge(t *testing.T) {
+	client := tests.New(t)
+	day := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
+	for i, entry := range []struct {
+		name  string
+		flags models.EntryFlags
+	}{
+		{"Courses", nil},
+		{"Équilibrage LDDS", models.EntryFlags{models.FlagBalance}},
+		{"Virement", models.EntryFlags{models.FlagTransfer}},
+		{"Loyer", models.EntryFlags{models.FlagPeriodicEntry, models.FlagHidden}},
+	} {
+		client.Create(factories.Entry, func(created *models.Entry) {
+			created.Name, created.Flags.V, created.CreatedAt = entry.name, entry.flags, day.Add(-time.Duration(i)*time.Hour)
+		})
+	}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", []string{"Courses"}},
+		{"?flags[]=all", []string{"Courses", "Équilibrage LDDS", "Virement", "Loyer"}},
+		{"?flags[]=all&flags[]=none", []string{"Courses"}},
+		{"?flags[]=all&flags[]=balance", []string{"Équilibrage LDDS"}},
+		{"?flags[]=all&flags[]=none&flags[]=hidden", []string{"Courses", "Loyer"}},
+		{"?flags[]=all&flags[]=transfert&flags[]=periodic_entry", []string{"Virement", "Loyer"}},
+		{"?flags[]=balance", []string{"Équilibrage LDDS"}},
+		{"?flags[]=all&flags[]=unknown", nil},
+	} {
+		if names := listed(t, client, search.query); !slices.Equal(names, search.want) {
+			t.Errorf("/entries%s listed %q, want %q", search.query, names, search.want)
+		}
+	}
+
+	badge := `<div class="flex bg-gradient-primary rounded-3xl px-2 text-black/75"><small>%s</small></div>`
+	client.Get("/entries?flags[]=all").AssertOK().
+		AssertSeeInOrder("<span>Équilibrage LDDS</span>", fmt.Sprintf(badge, "Équilibrage")).
+		AssertSeeInOrder("<span>Virement</span>", fmt.Sprintf(badge, "Transfert")).
+		AssertSeeInOrder("<span>Loyer</span>", fmt.Sprintf(badge, "Entrée périodique"), fmt.Sprintf(badge, "Caché"))
+	client.Get("/entries").AssertOK().AssertDontSee("rounded-3xl px-2 text-black/75")
+}
+
+func TestTheEntriesSearchFormShowsTheSearchOfThePage(t *testing.T) {
+	client := tests.New(t)
+	livretA := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	ldds := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	client.Create(factories.Account, func(account *models.Account) { account.Name, account.Enabled = "Compte clos", false })
+	vacances := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Vacances" })
+	client.Create(factories.Budget, func(budget *models.Budget) { budget.Name, budget.Enabled = "Ancien budget", false })
+	option := func(value any, label string, selected bool) string {
+		if selected {
+			return fmt.Sprintf(`<option value="%v" class="text-gray-900 bg-white" selected>%s</option>`, value, label)
+		}
+		return fmt.Sprintf(`<option value="%v" class="text-gray-900 bg-white">%s</option>`, value, label)
+	}
+
+	client.Get("/entries").AssertOK().
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#toggle" data-menu-action data-search-form-target="action" type="button">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/entries/create">`).
+		AssertSee(`<form method="GET" action="http://example.com/entries" hx-get="http://example.com/entries" hx-target="#entries" hx-swap="outerHTML" hx-push-url="true"`).
+		AssertSeeInOrder(
+			`<span>Nom</span>`, `<input type="text" id="name" name="name" value=""`,
+			`<span>Type</span>`,
+			`<input type="radio" id="type_" name="type" value="" checked`, `<label for="type_"`, "Tout</label>",
+			`<input type="radio" id="type_forecast" name="type" value="forecast"`, "Provision</label>",
+			`<input type="radio" id="type_spent" name="type" value="spent"`, "Dépense</label>",
+			`<input type="hidden" name="flags[]" value="all">`,
+			`<label for="flags"`, `<span>Étiquettes</span>`,
+			`<select id="flags" name="flags[]" multiple`+"\n",
+			option("none", "Sans étiquette", true), option("balance", "Équilibrage", false), option("transfert", "Transfert", false),
+			option("periodic_entry", "Entrée périodique", false), option("hidden", "Caché", false),
+			"</select>",
+			`<span>Compte</span>`, `<option value="" class="text-white/30">Tout</option>`,
+			option(ldds.ID, "LDDS", false), option(livretA.ID, "Livret A", false), "</select>",
+			`<span>Budget</span>`, `<option value="" class="text-white/30">Tout</option>`,
+			option(vacances.ID, "Vacances", false), "</select>",
+			"Retour", "Chercher",
+		).
+		AssertDontSee("Compte clos").
+		AssertDontSee("Ancien budget")
+
+	client.Get(fmt.Sprintf("/entries?name=bio&type=spent&flags[]=all&flags[]=balance&flags[]=hidden&account=%d&budget=%d", livretA.ID, vacances.ID)).AssertOK().
+		AssertSee(`<input type="text" id="name" name="name" value="bio"`).
+		AssertSee(`<input type="radio" id="type_spent" name="type" value="spent" checked`).
+		AssertSee(`<input type="radio" id="type_" name="type" value=""` + "\n").
+		AssertSee(option("none", "Sans étiquette", false)).
+		AssertSee(option("balance", "Équilibrage", true)).
+		AssertSee(option("hidden", "Caché", true)).
+		AssertSee(option(livretA.ID, "Livret A", true)).
+		AssertSee(option(vacances.ID, "Vacances", true))
+
+	client.Get("/entries?flags[]=all").AssertOK().AssertDontSee(" selected>")
+}
+
+func TestTheSearchIsKeptAcrossThePagesAndAnHtmxSearchAnswersTheListAlone(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	day := time.Date(2025, time.September, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 7 {
+		client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+			entry.Name, entry.CreatedAt, entry.Flags.V = fmt.Sprintf("Virement %d", i+1), day.AddDate(0, 0, -i), models.EntryFlags{models.FlagTransfer}
+		})
+	}
+	client.Create(factories.Entry.For("account", account), func(entry *models.Entry) { entry.Name = "Courses" })
+	search := fmt.Sprintf("/entries?name=virement&flags[]=all&flags[]=transfert&account=%d", account.ID)
+	linked := fmt.Sprintf("http://example.com/entries?name=virement&amp;flags%%5B%%5D=all&amp;flags%%5B%%5D=transfert&amp;account=%d", account.ID)
+
+	client.WithHeader("HX-Request", "true").Get(search).AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(`<div id="entries">`).
+		AssertSeeInOrder("Virement 1", "Virement 6").
+		AssertDontSee("Virement 7").
+		AssertDontSee("Courses").
+		AssertDontSee("<html").
+		AssertDontSee(`data-search-form-target="panel"`).
+		AssertSee(fmt.Sprintf(`<a href="%s&amp;page=2" rel="next"`, linked))
+
+	client.Get(search + "&page=2").AssertOK().
+		AssertSee("Virement 7").
+		AssertDontSee("Virement 6").
+		AssertSee(fmt.Sprintf(`<a href="%s&amp;page=1" rel="prev"`, linked))
 }

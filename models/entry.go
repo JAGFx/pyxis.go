@@ -46,6 +46,29 @@ const (
 	FlagHidden        EntryFlag = "hidden"
 )
 
+// Label names the flag on the entry's badge and in the search.
+func (f EntryFlag) Label() string {
+	return entryFlagLabels[f]
+}
+
+var entryFlagLabels = map[EntryFlag]string{
+	FlagBalance:       "Équilibrage",
+	FlagTransfer:      "Transfert",
+	FlagPeriodicEntry: "Entrée périodique",
+	FlagHidden:        "Caché",
+}
+
+// Flags are the flags the application sets, in pyxis's order.
+var Flags = []EntryFlag{FlagBalance, FlagTransfer, FlagPeriodicEntry, FlagHidden}
+
+// EntryType tells a provision, an entry with a budget, from a spending, one without (pyxis's EntryTypeEnum).
+type EntryType string
+
+const (
+	TypeForecast EntryType = "forecast"
+	TypeSpent    EntryType = "spent"
+)
+
 // EntryFlags are an entry's flags, stored as a JSON array.
 type EntryFlags []EntryFlag
 

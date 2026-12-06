@@ -8,8 +8,25 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-start"}}
+{{template "components.button" (dict "Icon" "search" "Label" "Chercher" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action" "data-action" "search-form#toggle"))}}
+{{end}}
+
 {{define "menu-end"}}
-{{template "components.button" (dict "Href" (route "entries.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{template "components.button" (dict "Href" (route "entries.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action"))}}
+{{end}}
+
+{{define "menu-search"}}
+{{template "components.search-panel" (dict "Action" (route "entries.index") "Target" "#entries" "Content" (render "search" .))}}
+{{end}}
+
+{{define "search"}}
+{{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Value" .Search.Name)}}
+{{template "components.field-choice" (dict "Name" "type" "Label" "Type" "Value" .Search.Type "Options" (list (dict "Value" "" "Label" "Tout") (dict "Value" "forecast" "Label" "Provision") (dict "Value" "spent" "Label" "Dépense")))}}
+<input type="hidden" name="flags[]" value="all">
+{{template "components.field-select" (dict "Name" "flags[]" "ID" "flags" "Label" "Étiquettes" "Multiple" true "Value" .Search.ChosenFlags "Options" .FlagOptions)}}
+{{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Placeholder" "Tout" "Value" .Search.AccountValue "Options" .AccountOptions)}}
+{{template "components.field-select" (dict "Name" "budget" "Label" "Budget" "Placeholder" "Tout" "Value" .Search.BudgetValue "Options" .BudgetOptions)}}
 {{end}}
 
 {{define "list"}}
@@ -56,6 +73,9 @@
 {{define "detail"}}
 <div class="flex justify-start items-center space-x-2">
     {{template "components.amount" (dict "Amount" .Amount)}}
+    {{- range .Flags.V}}
+    <div class="flex bg-gradient-primary rounded-3xl px-2 text-black/75"><small>{{.Label}}</small></div>
+    {{- end}}
 </div>
 <div class="space-x-2">
     {{- if .IsForecast}}
