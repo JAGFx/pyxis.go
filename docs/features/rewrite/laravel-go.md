@@ -1,8 +1,8 @@
 # Pyxis en Laravel Go (R&D, no ticket)
 
-Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
+Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `main`, the trunk, on GitHub [JAGFx/pyxis.go](https://github.com/JAGFx/pyxis.go) (public, SHA-256; §7 *`main`, the trunk*, *Repository in SHA-256*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 2.4c done: an entry is entered and changed, drawing on an assignment of its account within its balance; a flagged entry is refused. Next: 2.4d (removing an entry). Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** 1.3c done: the repository on GitHub, `main` converted to SHA-256, the CI green on its first run; the licence aligned on pyxis's. Next: 2.4d (removing an entry). Blocked: —.
 
 ## Plan
 
@@ -18,10 +18,10 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.2a | L'image de prod se construit | — | Done | |
 | 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | Done | |
 | 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | Done | |
-| 1.3 | Chaque changement est vérifié par la CI | 1.2 | Validated | |
+| 1.3 | Chaque changement est vérifié par la CI | 1.2 | Done | |
 | 1.3a | Une seule commande vérifie tout en local | — | Done | |
 | 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
-| 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
+| 1.3c | La CI passe sur GitHub | 1.3b | Done | |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | Done | |
 | 1.4a | Le squelette n'a plus d'utilisateurs, comme pyxis | — | Done | |
 | 1.4b | Comptes, budgets, historiques et affectations existent en base | 1.4a | Done | |
@@ -68,7 +68,7 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 4.1 | Des données de démo se chargent en local | 2.5 | To do | |
 | 4.2 | Les données d'une base pyxis sont reprises | 2.5 | To do | |
 | 5   | **Livraison** | | | |
-| 5.1 | Une image est publiée à chaque tag | 1.3 | To do | GitHub repository (the user) |
+| 5.1 | Une image est publiée à chaque tag | 1.3 | To do | |
 
 Logical order: 1.1 to 1.3 first, to run the whole chain (Docker dev environment, production image, CI) on an almost empty app: with the bus, the most uncertain parts of the R&D. 1.4, 1.5 and 1.6 can run in parallel after 1.1. Domains follow their links: an entry needs an account, a budget and an assignment; periodic entries create entries. Each domain brings its pyxis tests rewritten in Go. Operations need entries and are independent of each other. The data import waits for a stable data model (after 2.5). Delivery last; no deployment step, the published image is run outside the repository (§7 *Self-sufficient image, run outside the repository*).
 
@@ -334,6 +334,7 @@ Every push is checked as pyxis's is: lint, tests on MySQL, and the production im
 - Versions: the CI reads `GO_VERSION` and `NODE_VERSION` from the Dockerfile, their only place; `.nvmrc` removed (nothing on the host reads it).
 - Before the repository: the workflow replayed once with `act`, in a throwaway container on the host's Docker, pinned; the `image` job skips the GitHub cache under `act` if it is missing there.
 - Checks: `make ci` green, then the workflow green under `act`, and one deliberate failure of each kind caught (Go format, failing test, broken Dockerfile, badly formatted YAML).
+- On the way (2026-12-06), 1.3c: the repository [JAGFx/pyxis.go](https://github.com/JAGFx/pyxis.go), public, `main` its default branch (§7 *`main`, the trunk*). Created in SHA-256, it refused the SHA-1 history: converted with `git fast-export --all` into `git fast-import` in a new SHA-256 repository, whose `.git` replaced the old one (§7 *Repository in SHA-256*); nothing was signed nor cited by its hash. The workflow runs unchanged on SHA-256 (`actions/checkout` v7 included); `act`, no longer needed with GitHub's runners, not tried on it.
 - On the way (2026-12-06), 1.3b: actions at their current majors (checkout, setup-go and setup-node v7, setup-buildx v4, build-push v7); actionlint 1.7.12 reads each workflow on its standard input, so it needs no mount and runs the same on the host, the runner and under `act`; the MySQL service on the fixed port `3306:3306`, `DATABASE_URL` on `127.0.0.1:3306` (first the service name under `act`, then GitHub's dynamic port: `act` supports neither, its job containers run on the host's network; the port is free on GitHub's runners); the image job skips the GitHub cache under `act` (`!env.ACT`).
 - On the way (2026-12-06), 1.3a: the Makefile runs Go and npm through `GO ?= bin/go` and `NPM ?= bin/npm`, so the CI runs the same targets on its runner with `GO=go NPM=npm`; the golangci-lint version lives in the Makefile (`GOLANGCI_LINT_VERSION`). `vp check` formats YAML with the skeleton's settings (4 spaces, single quotes): the compose files reindented, their resolved configuration unchanged (`docker compose config` compared). The smoke test sends its requests from inside the app container (`wget`, `Host: localhost`): no published port to collide with, no `curl` needed on the host or the runner.
 
@@ -622,7 +623,7 @@ As pyxis today: the image is self-sufficient, it is started and runs the app, th
 
 ### New GitHub repository, later (2026-12-06)
 
-No repository for now; a new GitHub repository later. (Q6, the user)
+First no repository, a new GitHub repository later (Q6, the user); then (2026-12-06, 1.3c) [JAGFx/pyxis.go](https://github.com/JAGFx/pyxis.go), public, created by the user.
 
 ### One-shot import of pyxis data (2026-12-06)
 
@@ -699,7 +700,7 @@ Production runs MySQL 8.2; dev and CI run the same image (`mysql:8.2`), with `my
 
 ### Local git repository, one commit per step (2026-12-06)
 
-A local git repository from step 1.1, no remote until the GitHub repository exists; one commit per sub-step, the untouched skeleton first as the baseline. (Q15, the user)
+A local git repository from step 1.1, no remote until the GitHub repository exists; one commit per sub-step, the untouched skeleton first as the baseline. (Q15, the user) Then (2026-12-06, 1.3c) pushed to GitHub, each commit on `main` (§7 *`main`, the trunk*).
 
 ### Behind Traefik, plain HTTP (2026-12-06)
 
@@ -768,10 +769,22 @@ Every date the interface shows is in Europe/Paris, whatever the server's zone, i
 Not kept: the docs' `date` function with a numeric layout (« 09/09/2025 20:39 »); pyxis's output, in English and in UTC (§10).
 Cost: an entry made on 1 January before 1:00 shows 1 January but counts in the past year, the years being cut in UTC.
 
+### `main`, the trunk (2026-12-06)
+
+The local branch `rewrite/laravel-go` renamed `main`, the repository's default branch; each sub-step's commit lands on `main` and is pushed, the CI checking every push; the tags of 5.1 are taken on `main`. (the user)
+Not kept: `main` plus a work branch merged by pull request at chosen steps (ceremony for one developer, the CI already runs on every branch push, §6 1.3); `rewrite/laravel-go` alone as the default branch.
+
+### Repository in SHA-256 (2026-12-06)
+
+The GitHub repository was created in SHA-256 and refused the local SHA-1 history (« the receiving end does not support this repository's hash algorithm »): the local repository is converted rather than the GitHub one recreated. (the user)
+Not kept: recreating the GitHub repository in SHA-1, git's default, the format every tool is proven on (`act` reads the repository with go-git; `actions/checkout`, Dependabot).
+Cost: every commit hash changed (none was cited); each git tool is checked on SHA-256 as it comes (the dev container's git 2.39 reads it); the SHA-1 history kept in `../pyxis.go-sha1-backup.git`.
+
 ## 8. Tests
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.3c: Checks (2026-12-06): the conversion to SHA-256 compared with the old history, every commit's authors, dates, message and diff identical but for the hashes, and the same final tree (`git archive`); the working tree clean afterwards, from the host and from the dev container. The first run on GitHub (on `054b506`), with empty caches, green in 3 min 42 s: Lint 2 min 22 s, Test 1 min 32 s, Production image 3 min 37 s (build and smoke test).
 - 2.4c: Feature (`tests/feature/entries_test.go`), pyxis's `CreateOrUpdateEntryHandlerTest` and both `HasEnoughAmountAssignmentValidatorTest` rewritten through the form, pyxis's untested `EntryVoter` covered: the list's Ajouter and each item's overlay with Editer; the new form titled « Ajouter », the active accounts by name (the first selected, `hx-get` on the form's URL into `#assignment-field`), Nom, Budget (« -- Pas de budget -- », the active budgets), Montant blank, the first account's assignments (« -- Pas d'affectation -- »), a disabled account and budget and another account's assignment left out; htmx changing the account gets that account's assignments alone with `Vary`, the same URL without htmx the whole form, a blank account none; a spending (« -12.5 » stored -1250, no budget, no assignment, no flag) and a provision entered, newest first in the list; a blank, disabled or unknown account, a blank or 256-character name, 0, « -0.00 », three decimals, a disabled or unknown budget refused with pyxis's messages, the amount kept, nothing stored, 255 accented characters accepted; an assignment of 100: -200 refused with « 100.00 € » and the assignment kept selected, -50 then -50 accepted, -0.01 refused with « 0.00 € », +20 then -20 accepted; another account's or an unknown assignment refused under Affectation à utiliser, with a budget « Une affectation ne peut être utilisée que pour une entrée sans budget. »; the edit form with its values selected, `PUT`, no assignment field nor `hx-get`, the change stored and its date kept, its title kept after a failed change; a linked entry: -1 000.01 refused with « 1 000.00 € » (its stored -150 left out), -400 accepted, an assignment sent with it ignored (balances 600 and 1 000), a budget refused under Budget, another account refused under Compte; an unlinked one moved and given a budget; a flagged entry's form and change answer 403 with the message, unchanged; an unknown or non-numeric entry 404. Unit (`models/entry_test.go`, pyxis's `EntryTest`): only an entry without flag can be managed. Checks (2026-12-06): without the stored amount left out, or without the assignment's account checked, a test fails; Playwright on the dev server (Chromium, 412×915): Ajouter opens the form on LDDS with its assignment, choosing Livret A swaps in its three; -2 000 on Voiture refused with « 1 500.00 € », the account, the assignment and the name kept; -20 accepted, listed first, the header at 8 180.00 €; a long press opens the overlay, Editer the form without assignment, moving to LDDS refused, -25 accepted; no console error, no failed request; the entry removed from the dev database afterwards. `make ci` green.
 - 2.4b: Feature (`tests/feature/balance_test.go`), pyxis's `GetAmountBalanceHandlerTest` (every account) and `FindAccountIdsHandlerTest` rewritten through the header: `/`, `/entries` and `/accounts` load it once shown (`hx-get` on `/balance`, `hx-trigger="load"`); two accounts with a spending, a provision and an assignment each give a balance of 1 250.00 €, 600.00 € of spending (the assignments set aside) and 450.00 € of provision, in the gradient card, without the layout; the accounts by name, a disabled one included, each with its total (0.00 €, 350.00 €, 900.00 €), no « Voir tous les comptes » with three; with five, the first three and the link to the accounts list; without account, 0.00 € three times and no accounts block, an account without entry at 0.00 €. `accounts_test.go`: the split of account 0 answers 404. Checks (2026-12-06): Playwright on the dev server (Chromium, 412×915): the header loads on the entries, home, accounts, budgets, assignments and 404 pages, 8 200.00 € as the dev database's entries add up (LDDS 1 850.00 €, Livret A 6 350.00 €, the disabled account at 0.00 €); none without JavaScript; no console error, no failed request; the look matches pyxis's `capture2.jpg`, less its Transfert button (3.1). `make ci` green.
 - 2.4a: Feature (`tests/feature/entries_test.go`, pyxis's list untested): titled « Entrées · Pyxis » with the cash register icon; a spending and a provision, each with its name, its date at Paris time with « Date de valeur », its amount in its color (« -12.50 € », « 300.00 € »), « Balance » in the primary color with « Type », or « Provision » in the secondary color with its budget's name, and its account; eight entries newest first, six on page 1 with the previous arrow disabled, page 1 current, a link to page 2 and the next arrow, the last two on page 2 with the arrows reversed (an entry created last but older stays in its place); seven entries of the same second by id, newest first, across pages; the four flags left out; « Aucune donnée » and no pagination without entry; `page` « abc », « 0 », « -3 » read as page 1, one past the last « Aucune donnée »; htmx gets the list alone with `Vary`, the page links boosted into `#entries`; the grid's Entrées after Statistiques (`home_test.go`). Unit (`resources/datetime_test.go`): « 9 sept. 2025, 20:39 », the month and year changing at Paris midnight, both sides of the March clock change, a non-UTC moment. The union of several flags is tested with the search (2.4e). Checks (2026-12-06): Playwright on the dev server (Chromium, 412×915) with 51 entries added for the check then removed: ten pages, « 1 2 3 4 5 6 … 9 10 » on page 1 and « 1 2 … 5 6 7 8 9 10 » on page 6; a page link and the next arrow swap the list in the same document and push the URL, back restores page 6; the flagged entry left out; the grid's Entrées after Statistiques; no console error, no failed request; the look matches pyxis's `master` (its `capture2.jpg` comes from another version: « Dépense » and the budget as a third value). The production image, run on the dev database (port 8081), serves both pages, dates at Paris time from its embedded zone database. `make ci` green.
@@ -854,7 +867,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - Query builder: no `OrWhereJSONContains` (Laravel PHP has `orWhereJsonContains`); `OrWhereGroup` around `WhereJSONContains` does it.
 - Validation: no rule compares a number with a value strictly (`GT` compares two fields); `Min(0.01)` does it for amounts of two decimals. `Required` lets a zero `numeric.Decimal` or `int64` through when a struct is validated directly.
 - In dev, the live reload's `/_laravel/reload` stream is cut at each navigation, so a browser check sees it as a failed request.
-- The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
+- The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created. Aligned (2026-12-06, 1.3c): pyxis's MIT licence, « Copyright (c) 2026 SMITH Emmanuel ».
 
 ### Pyxis findings (not fixed)
 
