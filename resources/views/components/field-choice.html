@@ -1,0 +1,14 @@
+<label class="ms-4 flex justify-start items-center space-x-2 text-sm font-medium text-primary mb-1">
+    <span>{{.Label}}</span>
+</label>
+<div class="flex bg-white/10 border border-white/30 rounded-3xl p-1 gap-1">
+    {{- range .Options}}
+    <div class="flex-1 relative">
+        <input type="radio" id="{{$.Name}}_{{.Value}}" name="{{$.Name}}" value="{{.Value}}"{{if eq .Value $.Value}} checked{{end}}
+            class="absolute inset-0 opacity-0 cursor-pointer peer">
+        <label for="{{$.Name}}_{{.Value}}"
+            class="flex items-center justify-center px-2 py-1 text-sm font-medium cursor-pointer rounded-2xl transition-all duration-200 w-full text-white/70 hover:text-white peer-checked:bg-gradient-primary peer-checked:text-white peer-checked:shadow-sm peer-focus-visible:outline peer-focus-visible:outline-primary/50">{{.Label}}</label>
+    </div>
+    {{- end}}
+</div>
+<div class="mb-4"></div>

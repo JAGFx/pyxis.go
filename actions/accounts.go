@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -15,11 +16,13 @@ import (
 	"app/rules"
 )
 
-// FindAccounts lists the accounts by name: the active ones when Enabled is true, the disabled ones when false, all when nil.
+// FindAccounts lists the accounts by name: the active ones when Enabled is true, the disabled ones when false, all when nil;
+// only those whose name contains Name, whatever its case, when given.
 type FindAccounts struct {
 	cqs.Returns[[]models.Account]
 
 	Enabled *bool
+	Name    string
 }
 
 func findAccounts(ctx context.Context, query FindAccounts) ([]models.Account, error) {
@@ -27,9 +30,19 @@ func findAccounts(ctx context.Context, query FindAccounts) ([]models.Account, er
 	if query.Enabled != nil {
 		accounts = accounts.WhereEq("enabled", *query.Enabled)
 	}
+	if query.Name != "" {
+		accounts = accounts.WhereLike("name", contains(query.Name), false)
+	}
 
 	return accounts.Get(ctx)
 }
+
+// contains is the like pattern of a text containing value as typed: its % and _ are not wildcards.
+func contains(value string) string {
+	return "%" + likeEscaper.Replace(value) + "%"
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 type GetAccount struct {
 	cqs.Returns[models.Account]

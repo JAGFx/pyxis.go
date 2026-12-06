@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestTheAccountsListLinksToTheNewAccountFormAndToEachAccountActions(t *testi
 	account := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
 
 	client.Get("/accounts").AssertOK().
-		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/accounts/create">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/accounts/create">`).
 		AssertSee("Ajouter").
 		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="account-%d-actions"`, account.ID)).
 		AssertSeeInOrder(
@@ -209,4 +210,76 @@ func TestAnUnknownAccountIsNeitherDisabledNorEnabled(t *testing.T) {
 	client.Post("/accounts/999/disabled", nil).AssertNotFound()
 	client.Delete("/accounts/999/disabled").AssertNotFound()
 	client.Post("/accounts/abc/disabled", nil).AssertNotFound()
+}
+
+func TestTheAccountsAreSearchedByStateAndName(t *testing.T) {
+	client := tests.New(t)
+	for _, name := range []string{"Livret A", "LDDS", "Taux 100%", "Taux 1000", "Compte_titres", "Compte titres"} {
+		client.Create(factories.Account, func(account *models.Account) { account.Name = name })
+	}
+	client.Create(factories.Account, func(account *models.Account) {
+		account.Name, account.Enabled = "Livret clos", false
+	})
+	active := []string{"Compte titres", "Compte_titres", "LDDS", "Livret A", "Taux 100%", "Taux 1000"}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", active},
+		{"?enabled=no", []string{"Livret clos"}},
+		{"?enabled=all", []string{"Compte titres", "Compte_titres", "LDDS", "Livret A", "Livret clos", "Taux 100%", "Taux 1000"}},
+		{"?enabled=yes&name=livret", []string{"Livret A"}},
+		{"?enabled=all&name=LIVRET", []string{"Livret A", "Livret clos"}},
+		{"?name=100%25", []string{"Taux 100%"}},
+		{"?name=e_t", []string{"Compte_titres"}},
+		{"?enabled=maybe&name=", active},
+		{"?name=PEL", nil},
+	} {
+		client.Get("/accounts"+search.query).AssertOK().
+			AssertViewWhere("Accounts", func(accounts []models.Account) bool {
+				var names []string
+				for _, account := range accounts {
+					names = append(names, account.Name)
+				}
+				if !slices.Equal(names, search.want) {
+					t.Errorf("/accounts%s listed %q, want %q", search.query, names, search.want)
+				}
+				return true
+			})
+	}
+}
+
+func TestTheSearchFormShowsTheSearchOfThePage(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/accounts").AssertOK().
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#toggle" data-menu-action data-search-form-target="action" type="button">`).
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#close" type="button">`).
+		AssertSee("Chercher").
+		AssertSee(`<form method="GET" action="http://example.com/accounts" hx-get="http://example.com/accounts" hx-target="#accounts" hx-swap="outerHTML" hx-push-url="true"`).
+		AssertSeeInOrder("Actif", "Tout", "Oui", "Non", "Nom", "Retour", "Chercher").
+		AssertSee(`<input type="radio" id="enabled_yes" name="enabled" value="yes" checked`).
+		AssertDontSee(`value="all" checked`)
+
+	client.Get("/accounts?enabled=all&name=liv").AssertOK().
+		AssertSee(`<input type="radio" id="enabled_all" name="enabled" value="all" checked`).
+		AssertDontSee(`value="yes" checked`).
+		AssertSee(`<input type="text" id="name" name="name" value="liv"`)
+
+	client.Get("/").AssertOK().AssertDontSee(`data-search-form-target="panel"`)
+}
+
+func TestAnHtmxSearchAnswersTheListAlone(t *testing.T) {
+	client := tests.New(t)
+	client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+
+	client.WithHeader("HX-Request", "true").Get("/accounts?name=livret").AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(`<ul id="accounts"`).
+		AssertSee("Livret A").
+		AssertDontSee("<html").
+		AssertDontSee(`data-search-form-target="panel"`)
+
+	client.Get("/accounts").AssertHeader("Vary", "HX-Request").AssertSee("<html")
 }

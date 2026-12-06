@@ -1,0 +1,13 @@
+<div data-search-form-target="panel" inert class="h-0 opacity-0 max-h-1/2 overflow-hidden transition-all duration-500 ease-in-out">
+    <div class="rounded-3xl text-white bg-transparent px-7 pt-1 pb-6">
+        <form method="GET" action="{{.Action}}" hx-get="{{.Action}}" hx-target="{{.Target}}" hx-swap="outerHTML" hx-push-url="true"
+            data-action="submit->search-form#close">
+            {{.Content}}
+
+            <div class="pt-4 pb-1 flex justify-between">
+                {{template "components.button" (dict "Icon" "back" "Color" "transparent-25" "Label" "Retour" "Size" "lg" "Attrs" (dict "data-action" "search-form#close"))}}
+                {{template "components.button" (dict "Icon" "search" "Label" "Chercher" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+            </div>
+        </form>
+    </div>
+</div>

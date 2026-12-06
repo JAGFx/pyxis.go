@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -10,6 +12,19 @@ import (
 
 type index struct {
 	Accounts []models.Account
+	Search   search
+}
+
+// search is the list's search form, from the query string: Enabled is all, yes or no.
+type search struct {
+	Enabled string `json:"enabled"`
+	Name    string `json:"name"`
+}
+
+func (s *search) Rules() validation.Rules {
+	return validation.For(s,
+		rule.Field(&s.Enabled, rule.In("all", "yes", "no")),
+	)
 }
 
 type form struct {
@@ -17,13 +32,26 @@ type form struct {
 }
 
 func Index(r *web.Request) *web.Response {
-	enabled := true
-	accounts, err := cqs.Ask(r, actions.FindAccounts{Enabled: &enabled})
+	search := search{Enabled: "yes"}
+	if err := r.QueryInto(&search); err != nil {
+		return web.Fail(err)
+	}
+	query := actions.FindAccounts{Name: search.Name}
+	if search.Enabled != "all" {
+		enabled := search.Enabled == "yes"
+		query.Enabled = &enabled
+	}
+	accounts, err := cqs.Ask(r, query)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.View("accounts.index", index{Accounts: accounts})
+	res := web.View("accounts.index", index{Accounts: accounts, Search: search}).WithHeader("Vary", "HX-Request")
+	if r.Header.Get("HX-Request") != "" {
+		res = res.Fragment("list")
+	}
+
+	return res
 }
 
 func Create(r *web.Request) *web.Response {
