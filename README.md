@@ -6,7 +6,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 
 ## Where it stands
 
-2026-12-06: the base is done, no pyxis feature yet; the journal's plan has the detail.
+2026-12-06: the base and three domains are done, entries are under way; the journal's plan has the detail.
 
 | Part | State |
 |---|---|
@@ -16,8 +16,12 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 | CQS bus | `cqs.Dispatch` and `cqs.Ask`: validation, a transaction for commands, logs |
 | Data model | pyxis's seven tables, their models and factories |
 | Interface | pyxis's layout and theme, the menu and its navigation, French error pages, htmx and Stimulus |
+| Accounts | Listed, created, renamed, disabled and enabled again, searched; each account's split between spending, provisions and assignments |
+| Budgets | Listed with the past years' carry-over, created, changed, disabled and enabled again, searched; each budget's split by account |
+| Assignments | Listed with their balance and target, created and changed within what their account has left, removed, searched |
+| Entries | Listed newest first, six per page; the balance of all the accounts at the top of every page; entered and changed within their assignment's balance |
 
-Next: the domains, from accounts (step 2.1). Until then the app shows an empty « Statistiques » home page, its menu and its error pages.
+Next: removing and searching entries (steps 2.4d and 2.4e), then periodic entries (2.5). The « Statistiques » home page stays empty until step 3.5.
 
 ## Requirements
 
