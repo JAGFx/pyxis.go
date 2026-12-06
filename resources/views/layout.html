@@ -2,13 +2,53 @@
 <html lang="fr">
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+        <link rel="icon" type="image/x-icon" href="/img/favicon/favicon.ico">
+        <link rel="apple-touch-icon" sizes="180x180" href="/img/favicon/apple-touch-icon.png">
+        <link rel="icon" type="image/png" sizes="192x192" href="/img/favicon/android-chrome-192x192.png">
+        <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon/favicon-32x32.png">
+        <link rel="icon" type="image/png" sizes="16x16" href="/img/favicon/favicon-16x16.png">
+        <meta name="csrf-token" content="{{csrfToken}}">
         {{block "head" .}}{{head}}{{end}}
-        {{vite "resources/css/app.css"}}
+        {{vite "resources/css/app.css" "resources/js/app.ts"}}
     </head>
     <body>
-        <main>
-            {{block "content" .}}{{end}}
+        <main class="min-h-lvh flex flex-col">
+            {{block "balance" .}}{{end}}
+
+            <div class="flex-auto px-2 space-y-2 mb-16">
+                {{block "content" .}}{{end}}
+            </div>
+
+            {{template "menu" .}}
         </main>
     </body>
 </html>
+
+{{define "menu"}}
+<menu class="sticky bottom-0 bg-transparent has-[[data-menu-action]]:bg-gradient-purple2 text-white p-4 flex flex-col rounded-t-3xl">
+    <div class="flex justify-between items-center">
+        <div class="flex-auto w-full">{{block "menu-start" .}}{{end}}</div>
+
+        <li class="flex-none w-16">
+            {{template "components.overlay-trigger-click" (dict "Target" "overlay" "Content" (render "menu-logo" .))}}
+        </li>
+
+        <div class="flex-auto w-full">{{block "menu-end" .}}{{end}}</div>
+    </div>
+</menu>
+
+{{template "components.overlay" (dict "ID" "overlay" "Content" (render "navigation" .))}}
+{{end}}
+
+{{define "menu-logo"}}
+<div class="flex items-center justify-center bg-gradient-primary rounded-full w-16 h-16 p-2 -translate-y-full shadow-lg absolute">
+    <img src="{{viteAsset "resources/images/logo.png"}}" alt="logo" class="w-auto">
+</div>
+{{end}}
+
+{{define "navigation"}}
+<div class="overlay-grid">
+    {{template "components.grid-action-button" (dict "URL" (route "home") "Icon" "statistics" "Label" "Statistiques")}}
+</div>
+{{end}}

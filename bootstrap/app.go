@@ -1,6 +1,9 @@
 package bootstrap
 
 import (
+	"context"
+	"html/template"
+
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
@@ -32,6 +35,9 @@ func Options() laravel.Options {
 			m.Proxies = config.ReadEnv(cfg.App.BasePath).List("TRUSTED_PROXIES")
 		},
 		Views: resources.Views,
+		ViewFuncs: func(context.Context) template.FuncMap {
+			return template.FuncMap{"icon": resources.Icon}
+		},
 
 		Drivers:    []db.Driver{mysql.Driver},
 		Migrations: migrations.All,

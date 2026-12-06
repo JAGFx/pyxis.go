@@ -15,7 +15,8 @@ export default defineConfig({
     },
     plugins: lazyPlugins(() => [
         laravel({
-            input: ['resources/css/app.css'],
+            input: ['resources/css/app.css', 'resources/js/app.ts'],
+            assets: ['resources/images/**'],
             refresh: false,
             detectTls: false,
         }),
