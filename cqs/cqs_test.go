@@ -26,7 +26,7 @@ type countAccounts struct {
 
 func TestACommandReachesItsHandler(t *testing.T) {
 	var renamed []renameAccount
-	client := newApp(t, cqs.HandleCommand(func(ctx context.Context, command renameAccount) error {
+	client, _ := newApp(t, cqs.HandleCommand(func(ctx context.Context, command renameAccount) error {
 		renamed = append(renamed, command)
 		return nil
 	}))
@@ -41,7 +41,7 @@ func TestACommandReachesItsHandler(t *testing.T) {
 }
 
 func TestAQueryReturnsItsHandlersAnswer(t *testing.T) {
-	client := newApp(t, cqs.HandleQuery(func(ctx context.Context, query countAccounts) (int, error) {
+	client, _ := newApp(t, cqs.HandleQuery(func(ctx context.Context, query countAccounts) (int, error) {
 		return len(query.Search), nil
 	}))
 
@@ -57,7 +57,7 @@ func TestAQueryReturnsItsHandlersAnswer(t *testing.T) {
 
 func TestAHandlerDispatchesAnotherCommandThroughTheBus(t *testing.T) {
 	var closed []int64
-	client := newApp(t,
+	client, _ := newApp(t,
 		cqs.HandleCommand(func(ctx context.Context, command renameAccount) error {
 			return cqs.Dispatch(ctx, closeAccount{AccountID: command.AccountID})
 		}),
@@ -77,7 +77,7 @@ func TestAHandlerDispatchesAnotherCommandThroughTheBus(t *testing.T) {
 }
 
 func TestAQueryCannotBeDispatched(t *testing.T) {
-	client := newApp(t, cqs.HandleQuery(func(ctx context.Context, query countAccounts) (int, error) {
+	client, _ := newApp(t, cqs.HandleQuery(func(ctx context.Context, query countAccounts) (int, error) {
 		t.Error("the query ran")
 		return 0, nil
 	}))
@@ -90,7 +90,7 @@ func TestAQueryCannotBeDispatched(t *testing.T) {
 }
 
 func TestAMessageWithoutHandlerFails(t *testing.T) {
-	client := newApp(t)
+	client, _ := newApp(t)
 
 	err := cqs.Dispatch(client.Context(), closeAccount{AccountID: 7})
 

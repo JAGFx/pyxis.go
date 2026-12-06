@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 1.5a done: `cqs.Dispatch` and `cqs.Ask` route typed messages to their handlers. Next: 1.5b (validation, transaction, logs). Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** Step 1.5 done: every command and query goes through `cqs` (validation, transaction for commands, logs). Next: 1.4 (data model) or 1.6 (pages). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -23,9 +23,9 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
 | 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
-| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | Validated | |
+| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | Done | |
 | 1.5a | Une commande et une requête vont jusqu'à leur traitement par le bus | — | Done | |
-| 1.5b | Le bus valide, ouvre une transaction pour les commandes et journalise | 1.5a | To do | |
+| 1.5b | Le bus valide, ouvre une transaction pour les commandes et journalise | 1.5a | Done | |
 | 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
 | 2   | **Domaines** | | | |
 | 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
@@ -333,10 +333,12 @@ Every business operation of pyxis, writing (command) or reading (query), goes th
 - Checks: a message type registered twice stops the app at start; a message without a handler, or a query sent to `Dispatch`, returns an error naming its type.
 - Tests: Go tests of `cqs/` with test messages, on a test app (`tests.New`'s database, the test bus in place of the app's): routing, typed result, validation, rollback, savepoint, queries outside a transaction, log lines, the checks.
 - `CLAUDE.md`: business operations go through the bus.
+- On the way (2026-12-06), 1.5b: each handler carries a generic validator, so `validation.Validate` gets a pointer to the message's own type (its `Rules()` on the pointer) without reflection, and the handler receives the validated copy; a message without `Rules()` is not validated. Log lines: `msg` is the outcome, `message` the type (`actions.TransferAmount`), `duration_ms` in milliseconds, `error` or `reason`; written with `slog.InfoContext` and `slog.ErrorContext`, the docs' way, through slog's default logger that `App.Run` sets to the application's. `Skip` wraps the error (`errors.Is` and the status still reach it); a 4xx is found through any `StatusCode()` in the chain (`db.NotFoundError`, `web.Error`, `web.InputError`).
 - On the way (2026-12-06), 1.5a: the handler map is built in `Register` (Laravel may call it more than once, so it is assigned, not appended to); `cqs.Ask(ctx, query Query[R])` lets Go infer `R` from the query's embedded `Returns[R]`, no type argument to write; `actions.Handlers` starts empty. The tests build their application as the docs' package tests do (`laravel.Options` with the MySQL driver, the app's migrations and a bus of test handlers, `RefreshDatabase`), the duplicate checked with `laravel.New`.
 
 **To settle**
 
+- The `request_id` on the bus's lines in a real request: checked in 2.1, with the first route on the bus.
 - In 2.1, with the first form: `r.Validate` binds and validates at once, so a command bound with it would be validated twice (handler, bus), as pyxis's Default group already is; a separate form struct, or the double validation accepted.
 
 ## 7. Decisions
@@ -481,6 +483,7 @@ Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, whic
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.5b: Unit (`cqs/middleware_test.go`, on a test app writing to the `cache` table, slog's default logger set to a recorder for the test): an invalid command and an invalid query come back as `*web.InputError` on their field, their handler not run, nothing logged; a business rule reading the database sees the writes of the command that dispatched it; a failed command rolls back its writes; a failed nested command rolls back only its own (savepoint), its caller's kept; a query's writes are not rolled back (no transaction); « Started » then « Completed » with `duration_ms` at info; « Failed » at error with the error; `cqs.Skip`, a 404 (`model.Find` of a missing row) and a 403 (`web.Errorf`) logged « Skipped » at info with the reason, and still returned (`errors.Is` on a skipped error). Checks (2026-12-06): without the commands' transaction, the two rollback tests fail; without validation, the two invalid-message tests fail. `make ci` green.
 - 1.5a: Unit (`cqs/cqs_test.go`, on a test app): a command reaches its handler; a query returns its handler's answer, typed; a handler dispatches another command through the bus from its `ctx`; a query sent to `Dispatch` and a message without handler fail with an error naming the type; two handlers for one type stop the app. Compile-time checks (2026-12-06, a throwaway file): assigning `Ask`'s result to the wrong type, and sending a command to `Ask`, do not compile.
 - 1.3b: Checks (2026-12-06): actionlint clean, and catches a wrong step reference (`steps.version`); `vp check` covers `.github` (a double-quoted value flagged). The workflow replayed with `act` 0.2.99 (release checked against its checksums) from a throwaway Alpine container on the host's Docker, runner image `catthehacker/ubuntu:act-24.04`: the three jobs green in 194 s (golangci-lint 0 issues, `vp check`, `tsc`, actionlint; the tests on the MySQL service; the image built then « Smoke test passed »), no container left. On the way, two failures specific to `act`, described in §10.
 - 1.3a: Checks (2026-12-06): `make ci` green in about 30 s with the image cached (golangci-lint 0 issues, `vp check` and `tsc` green, tests with `-race`, image, smoke test). Deliberate failures, each reverted: imports badly grouped (goimports) and a badly formatted line (gofmt) fail `make lint`; a failing test fails `make test`; a double-quoted YAML value fails `make lint` (`vp check`); a wrong npm script fails `make image`; an entrypoint exiting before the server fails `make smoke` (« the app stopped », with the logs); no container nor network left by the smoke test.
@@ -528,6 +531,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
 - The `Middleware` option receives the configuration but not the environment, and the configuration has no field for trusted proxies: a project reading them from the environment calls `config.ReadEnv` itself.
 - `migrate:status` fails when the database does not exist (« run `migrate` to create it ») while `migrate --force` creates it: the start of the image waits on `migrate:status`, so the database must exist beforehand (the MySQL image creates it from `MYSQL_DATABASE`).
+- Logging in tests: `laraveltest` does not set slog's default logger, and `slog.InfoContext`, the documented way to log, writes through it; `Options.Logger` of a test application therefore does not see these lines. A test watching logs sets the default itself, and cannot run in parallel.
 - `act` 0.2.99: job containers on the host's network, so a service is reachable neither by its name nor on a dynamic port (`job.services.<id>.ports`); two jobs installing Go at once in the shared tool cache made `setup-go` fail in one of them on the first run only; a failed run leaves its containers and volumes (`act-CI-*`). The volumes `act-toolcache` and `act-Create-*` on this machine predate this work.
 - The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
 
