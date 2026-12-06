@@ -54,31 +54,35 @@ func getAccount(ctx context.Context, query GetAccount) (models.Account, error) {
 	return accountsWithUse().Find(ctx, query.ID)
 }
 
-// GetAmountBalance splits the money of the account AccountID between its spending, its provisions and its assignments
-// (« Voir la répartition »).
+// GetAmountBalance splits the money of the account AccountID, or of every account when nil, between its spending, its
+// provisions and its assignments (« Voir la répartition », the balance at the top of every page).
 type GetAmountBalance struct {
 	cqs.Returns[models.AmountBalance]
 
-	AccountID int64
+	AccountID *int64
 }
 
 func getAmountBalance(ctx context.Context, query GetAmountBalance) (models.AmountBalance, error) {
-	if _, err := model.Find[models.Account](ctx, query.AccountID); err != nil {
-		return models.AmountBalance{}, err
-	}
 	type sums struct {
 		Spent    int64
 		Forecast int64
 	}
-	entries, err := db.Table("entries").
+	entries := db.Table("entries").
 		SelectRaw("coalesce(sum(case when budget_id is null then amount end), 0) as spent").
-		SelectRaw("coalesce(sum(case when budget_id is not null then amount end), 0) as forecast").
-		WhereEq("account_id", query.AccountID).
-		First[sums](ctx)
+		SelectRaw("coalesce(sum(case when budget_id is not null then amount end), 0) as forecast")
+	var accountID int64
+	if query.AccountID != nil {
+		accountID = *query.AccountID
+		if _, err := model.Find[models.Account](ctx, accountID); err != nil {
+			return models.AmountBalance{}, err
+		}
+		entries = entries.WhereEq("account_id", accountID)
+	}
+	sum, err := entries.First[sums](ctx)
 	if err != nil {
 		return models.AmountBalance{}, err
 	}
-	assignments, err := findAssignments(ctx, FindAssignments{AccountID: query.AccountID})
+	assignments, err := findAssignments(ctx, FindAssignments{AccountID: accountID})
 	if err != nil {
 		return models.AmountBalance{}, err
 	}
@@ -87,7 +91,7 @@ func getAmountBalance(ctx context.Context, query GetAmountBalance) (models.Amoun
 		assigned += assignment.Balance()
 	}
 
-	return models.AmountBalance{Spent: entries.Spent - assigned, Forecast: entries.Forecast, Assignments: assigned}, nil
+	return models.AmountBalance{Spent: sum.Spent - assigned, Forecast: sum.Forecast, Assignments: assigned}, nil
 }
 
 // accountsWithUse reads whether each account has entries and assignments, which the rules of Account need.

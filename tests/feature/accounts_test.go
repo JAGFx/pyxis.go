@@ -392,4 +392,5 @@ func TestTheSplitOfAnAccountWithoutHtmxGoesBackToTheList(t *testing.T) {
 	client.WithHeader("HX-Request", "true").Get("/accounts/999/balance").AssertNotFound()
 	client.Get("/accounts/999/balance").AssertNotFound()
 	client.Get("/accounts/abc/balance").AssertNotFound()
+	client.WithHeader("HX-Request", "true").Get("/accounts/0/balance").AssertNotFound()
 }

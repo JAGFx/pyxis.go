@@ -1,0 +1,41 @@
+<div class="m-2">
+    {{template "components.card" (dict "Size" "none" "Content" (render "balance" .))}}
+</div>
+
+{{define "balance"}}
+<div class="text-center p-2 pb-1">
+    <small class="text-muted">Balance</small>
+    <div class="text-3xl"><span>{{currency .Balance.Total false}}</span></div>
+</div>
+{{- with .Accounts}}
+<div class="flex flex-col p-2">
+    <div class="flex justify-center pb-2">
+        <hr class="w-1/2 border-white/15">
+    </div>
+
+    <div class="flex justify-center items-center space-x-4">
+        {{- range .}}
+        {{template "components.metric-overview-item" (dict "Title" .Name "Value" (currency .Balance.Total false) "Width" "auto" "Attrs" (dict "class" "items-center justify-center"))}}
+        {{- end}}
+    </div>
+    {{- if $.HasMore}}
+
+    <div class="flex items-center justify-center">
+        <a href="{{route "accounts.index"}}" class="text-muted flex items-center">
+            <small><span class="leading-0">Voir tous les comptes</span></small>
+        </a>
+    </div>
+    {{- end}}
+</div>
+{{- end}}
+<div class="flex content-between items-center bg-black/10 p-2">
+    <div class="flex content-center items-center flex-col flex-auto w-full">
+        <small class="text-muted"><i class="{{icon "spent"}}"></i> Dépense</small>
+        <span>{{currency .Balance.Spent false}}</span>
+    </div>
+    <div class="flex content-center items-center flex-col flex-auto w-full">
+        <small class="text-muted"><i class="{{icon "forecast"}}"></i> Provision</small>
+        <span>{{currency .Balance.Forecast false}}</span>
+    </div>
+</div>
+{{end}}

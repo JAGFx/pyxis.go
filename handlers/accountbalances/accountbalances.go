@@ -15,7 +15,7 @@ func Show(r *web.Request) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	balance, err := cqs.Ask(r, actions.GetAmountBalance{AccountID: id})
+	balance, err := cqs.Ask(r, actions.GetAmountBalance{AccountID: &id})
 	if err != nil {
 		return web.Fail(err)
 	}

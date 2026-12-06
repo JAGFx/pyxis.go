@@ -10,6 +10,7 @@ import (
 	"app/handlers/accountbalances"
 	"app/handlers/accounts"
 	"app/handlers/assignments"
+	"app/handlers/balance"
 	"app/handlers/budgetcashflows"
 	"app/handlers/budgets"
 	"app/handlers/disabledaccounts"
@@ -20,6 +21,7 @@ import (
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", home.Show).Name("home")
+	route.Get("/balance", balance.Show).Name("balance.show")
 
 	route.Resource("accounts", routing.Resource{
 		Index:  accounts.Index,

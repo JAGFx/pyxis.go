@@ -85,7 +85,7 @@ func (c *CreateOrUpdateAssignment) keepsItsAccount(ctx context.Context, field va
 // fitsTheAccount refuses a starting amount that would set aside more than the account has left, beside its other
 // assignments (pyxis's AmountLessOrEqualTotalValueAccount).
 func (c *CreateOrUpdateAssignment) fitsTheAccount(ctx context.Context, field validation.Field) error {
-	balance, err := cqs.Ask(ctx, GetAmountBalance{AccountID: c.AccountID})
+	balance, err := cqs.Ask(ctx, GetAmountBalance{AccountID: &c.AccountID})
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		// The account's own rules answer.
 		return nil

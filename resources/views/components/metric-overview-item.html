@@ -1,9 +1,12 @@
-{{- /* pyxis's List:MetricOverviewItem: a figure under its title, in a color. */ -}}
+{{- /* pyxis's List:MetricOverviewItem: a figure under its title, in a color, its icon optional; the full width or its own (Width auto). */ -}}
 {{- $color := index (dict "primary" "text-primary" "secondary" "text-secondary" "success" "text-success" "default" "text-white") (or .Color "default") -}}
-<div class="flex flex-col flex-auto w-full">
+{{- $width := index (dict "full" "flex-auto w-full" "auto" "flex-initial w-auto") (or .Width "full") -}}
+<div {{merge .Attrs (dict "class" (print "flex flex-col " $width))}}>
     <small class="text-muted">{{.Title}}</small>
     <span class="{{$color}}">
-        <i class="{{icon .Icon}} text-sm"></i>
+        {{- with .Icon}}
+        <i class="{{icon .}} text-sm"></i>
+        {{- end}}
         <small>{{.Value}}</small>
     </span>
 </div>
