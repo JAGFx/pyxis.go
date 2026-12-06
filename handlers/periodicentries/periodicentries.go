@@ -238,3 +238,19 @@ func assignmentsOf(r *web.Request, accountID int64) ([]models.Assignment, error)
 
 	return cqs.Ask(r, actions.FindAssignments{AccountID: accountID})
 }
+
+// Destroy answers htmx with nothing, the item removing itself, and a plain request with the list.
+func Destroy(r *web.Request) *web.Response {
+	id, err := r.PathInt("periodic_entry")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := cqs.Dispatch(r, actions.RemovePeriodicEntry{ID: id}); err != nil {
+		return web.Fail(err)
+	}
+	if r.Header.Get("HX-Request") == "" {
+		return web.RedirectRoute("periodic-entries.index").WithHeader("Vary", "HX-Request")
+	}
+
+	return web.Text("").WithHeader("Vary", "HX-Request")
+}

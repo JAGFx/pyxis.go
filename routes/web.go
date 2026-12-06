@@ -65,11 +65,12 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Resource("periodic-entries", routing.Resource{
-		Index:  periodicentries.Index,
-		Create: periodicentries.Create,
-		Store:  periodicentries.Store,
-		Edit:   periodicentries.Edit,
-		Update: periodicentries.Update,
+		Index:   periodicentries.Index,
+		Create:  periodicentries.Create,
+		Store:   periodicentries.Store,
+		Edit:    periodicentries.Edit,
+		Update:  periodicentries.Update,
+		Destroy: periodicentries.Destroy,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

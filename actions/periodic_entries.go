@@ -160,3 +160,17 @@ func createOrUpdatePeriodicEntry(ctx context.Context, command CreateOrUpdatePeri
 
 	return err
 }
+
+// RemovePeriodicEntry removes the periodic entry ID and its links to budgets; the entries it made stay.
+type RemovePeriodicEntry struct {
+	ID int64
+}
+
+func removePeriodicEntry(ctx context.Context, command RemovePeriodicEntry) error {
+	periodic, err := model.Find[models.PeriodicEntry](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+
+	return model.Delete(ctx, &periodic)
+}

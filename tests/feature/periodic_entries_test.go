@@ -384,5 +384,47 @@ func TestAnUnknownPeriodicEntryIsNotFound(t *testing.T) {
 	client.Get("/periodic-entries/999/edit").AssertNotFound()
 	client.Get("/periodic-entries/abc/edit").AssertNotFound()
 	client.Post("/periodic-entries/999", with(periodicForm(account, "Loyer", "750"), "_method", "PUT")).AssertNotFound()
+	client.WithHeader("HX-Request", "true").Delete("/periodic-entries/999").AssertNotFound()
+	client.Delete("/periodic-entries/abc").AssertNotFound()
+	client.AssertDatabaseCount("periodic_entries", 0)
+}
+
+func TestAPeriodicEntryIsRemovedAfterConfirmationItsEntriesAndBudgetsKept(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	budget := client.Create(factories.Budget)
+	periodic := client.Create(factories.PeriodicEntry.For("account", account), func(periodic *models.PeriodicEntry) {
+		periodic.Name, periodic.Amount = `Charges "maison"`, nil
+	})
+	if err := model.Attach(client.Context(), &periodic, "budgets", budget.ID); err != nil {
+		t.Fatal(err)
+	}
+	kept := client.Create(factories.PeriodicEntry.For("account", account), func(periodic *models.PeriodicEntry) { periodic.Name = "Loyer" })
+	made := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+		entry.Name, entry.Flags.V = `Charges "maison"`, models.EntryFlags{models.FlagPeriodicEntry}
+	})
+	remove := fmt.Sprintf("/periodic-entries/%d", periodic.ID)
+
+	client.Get("/periodic-entries").AssertOK().
+		AssertSeeInOrder(
+			fmt.Sprintf(`<div id="periodic-entry-%d-actions" data-controller="overlay"`, periodic.ID),
+			"<small>Editer</small>",
+			fmt.Sprintf(`space-y-2" hx-confirm="Supprimer « Charges &#34;maison&#34; » ? Cette action est définitive." hx-delete="http://example.com%s" hx-swap="delete" hx-target="#periodic-entry-%d" type="button"`, remove, periodic.ID),
+			`<div class="w-12 h-12 rounded-full p-2 flex justify-center items-center bg-gradient-secondary text-white">`,
+			`<i class="fa-solid fa-trash-can text-[1.2rem]"></i>`,
+			"<small>Supprimer</small>",
+		)
+
+	removed := client.WithHeader("HX-Request", "true").Delete(remove).AssertOK().AssertHeader("Vary", "HX-Request")
+	if removed.Body != "" {
+		t.Errorf("the removal answers %q, want nothing: htmx removes the item itself", removed.Body)
+	}
+	client.AssertDatabaseMissing("periodic_entries", db.Values{"id": periodic.ID})
+	client.AssertDatabaseCount("budget_periodic_entry", 0)
+	client.AssertDatabaseHas("budgets", db.Values{"id": budget.ID})
+	client.AssertDatabaseHas("entries", db.Values{"id": made.ID})
+	client.AssertDatabaseHas("periodic_entries", db.Values{"id": kept.ID})
+
+	client.Delete(fmt.Sprintf("/periodic-entries/%d", kept.ID)).AssertRedirectToRoute("periodic-entries.index")
 	client.AssertDatabaseCount("periodic_entries", 0)
 }
