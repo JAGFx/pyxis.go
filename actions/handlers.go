@@ -21,4 +21,5 @@ var Handlers = []cqs.Handler{
 	cqs.HandleQuery(findAssignments),
 	cqs.HandleQuery(getAssignment),
 	cqs.HandleCommand(createOrUpdateAssignment),
+	cqs.HandleCommand(removeAssignment),
 }

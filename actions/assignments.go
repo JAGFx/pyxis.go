@@ -153,3 +153,17 @@ func createOrUpdateAssignment(ctx context.Context, command CreateOrUpdateAssignm
 
 	return model.Save(ctx, &assignment)
 }
+
+// RemoveAssignment removes the assignment ID; the database unlinks its entries and periodic entries.
+type RemoveAssignment struct {
+	ID int64
+}
+
+func removeAssignment(ctx context.Context, command RemoveAssignment) error {
+	assignment, err := model.Find[models.Assignment](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+
+	return model.Delete(ctx, &assignment)
+}

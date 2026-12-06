@@ -321,3 +321,40 @@ func with(form url.Values, key, value string) url.Values {
 
 	return form
 }
+
+func TestAnAssignmentIsRemovedAfterConfirmationItsEntriesKept(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Name = `Vacances "été"` })
+	kept := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Name = "Voiture" })
+	entry := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) { entry.AssignmentID = &assignment.ID })
+	remove := fmt.Sprintf("/assignments/%d", assignment.ID)
+
+	client.Get("/assignments").AssertOK().
+		AssertSeeInOrder(
+			fmt.Sprintf(`<div id="assignment-%d-actions" data-controller="overlay"`, assignment.ID),
+			"<small>Editer</small>",
+			fmt.Sprintf(`space-y-2" hx-confirm="Supprimer « Vacances &#34;été&#34; » ? Cette action est définitive." hx-delete="http://example.com%s" hx-swap="delete" hx-target="#assignment-%d" type="button"`, remove, assignment.ID),
+			`<div class="w-12 h-12 rounded-full p-2 flex justify-center items-center bg-gradient-secondary text-white">`,
+			`<i class="fa-solid fa-trash-can text-[1.2rem]"></i>`,
+			"<small>Supprimer</small>",
+		)
+
+	removed := client.WithHeader("HX-Request", "true").Delete(remove).AssertOK().AssertHeader("Vary", "HX-Request")
+	if removed.Body != "" {
+		t.Errorf("the removal answers %q, want nothing: htmx removes the item itself", removed.Body)
+	}
+	client.AssertDatabaseMissing("assignments", db.Values{"id": assignment.ID})
+	client.AssertDatabaseHas("assignments", db.Values{"id": kept.ID})
+	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "assignment_id": nil})
+
+	client.Delete(fmt.Sprintf("/assignments/%d", kept.ID)).AssertRedirectToRoute("assignments.index")
+	client.AssertDatabaseCount("assignments", 0)
+}
+
+func TestAnUnknownAssignmentIsNotRemoved(t *testing.T) {
+	client := tests.New(t)
+
+	client.WithHeader("HX-Request", "true").Delete("/assignments/999").AssertNotFound()
+	client.Delete("/assignments/abc").AssertNotFound()
+}

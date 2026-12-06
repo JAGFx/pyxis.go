@@ -124,3 +124,19 @@ func edit(r *web.Request, assignment models.Assignment) *web.Response {
 
 	return web.View("assignments.form", form{Assignment: assignment, Accounts: accounts})
 }
+
+// Destroy answers htmx with nothing, the item removing itself, and a plain request with the list.
+func Destroy(r *web.Request) *web.Response {
+	id, err := r.PathInt("assignment")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := cqs.Dispatch(r, actions.RemoveAssignment{ID: id}); err != nil {
+		return web.Fail(err)
+	}
+	if r.Header.Get("HX-Request") == "" {
+		return web.RedirectRoute("assignments.index").WithHeader("Vary", "HX-Request")
+	}
+
+	return web.Text("").WithHeader("Vary", "HX-Request")
+}

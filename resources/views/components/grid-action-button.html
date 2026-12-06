@@ -1,7 +1,8 @@
 {{- $class := "aspect-square w-20 h-auto rounded-3xl p-2 flex flex-col justify-start items-center text-center space-y-2" -}}
+{{- $color := index (dict "primary" "bg-gradient-primary text-white" "secondary" "bg-gradient-secondary text-white") (or .Color "primary") -}}
 <div class="flex justify-center">
     {{if .URL}}<a {{merge .Attrs (dict "href" .URL "class" $class)}}>{{else}}<button {{merge .Attrs (dict "type" "button" "class" $class)}}>{{end}}
-        <div class="w-12 h-12 rounded-full p-2 flex justify-center items-center bg-gradient-primary text-white">
+        <div class="w-12 h-12 rounded-full p-2 flex justify-center items-center {{$color}}">
             <i class="{{icon .Icon}} text-[1.2rem]"></i>
         </div>
         <small>{{.Label}}</small>
