@@ -48,13 +48,49 @@
 {{end}}
 
 {{define "card"}}
-{{template "components.list-item" (dict "Content" (render "budget" .))}}
+{{template "components.list-item" (dict "Content" (render "budget" .) "Detail" (and .HasCashFlowToBalance (render "cash-flow" .)))}}
 {{end}}
 
 {{define "budget"}}
 <div class="flex justify-between items-center">
     <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
     {{template "components.amount" (dict "Amount" .Amount "Muted" (not .Enabled))}}
+</div>
+{{end}}
+
+{{define "cash-flow"}}
+<div class="flex justify-between items-center">
+    {{- if .HasNegativeCashFlow}}
+    {{template "components.tooltip" (dict "ID" (printf "budget-%d-tooltip" .ID) "Title" "Dépassement sur N-1" "Placement" "right" "Attrs" (dict "class" "inline") "Content" (render "carried" .))}}
+    {{- end}}
+    {{- if .HasPositiveCashFlow}}
+    {{template "components.tooltip" (dict "ID" (printf "budget-%d-tooltip" .ID) "Title" "Surplus sur N-1" "Placement" "right" "Attrs" (dict "class" "inline") "Content" (render "carried" .))}}
+    {{- end}}
+    {{/* ml-auto: on the right even when the accounts cancel out, without a total on the left (pyxis) */}}
+    <div class="ml-auto">
+        <button type="button" hx-get="{{route "budgets.cash-flows.index" "budget" .ID}}" hx-target="#budget-{{.ID}}-cash-flows" class="text-muted flex items-center">
+            <small>
+                <span>Voir la répartition</span>
+                <i class="{{icon "see_balance"}}"></i>
+            </small>
+        </button>
+    </div>
+</div>
+<div id="budget-{{.ID}}-cash-flows"></div>
+{{end}}
+
+{{define "carried"}}
+<small>{{template "components.amount" (dict "Amount" .CashFlow "Signed" true)}}</small>
+{{end}}
+
+{{define "cash-flows"}}
+<div class="mt-2 space-y-1">
+    {{- range .}}
+    <div class="flex justify-between items-center space-x-2">
+        <small class="ms-4 flex-auto">{{template "components.amount" (dict "Amount" .CashFlow)}}</small>
+        <small class="flex-none">{{.Account.Name}}</small>
+    </div>
+    {{- end}}
 </div>
 {{end}}
 

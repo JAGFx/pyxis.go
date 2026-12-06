@@ -18,11 +18,47 @@ type Budget struct {
 
 	Entries         []Entry         `json:"entries,omitzero" model:"has_many"`
 	PeriodicEntries []PeriodicEntry `json:"periodic_entries,omitzero" model:"belongs_to_many"`
+
+	// CashFlows are the accounts the past years left something on, filled by FindBudgets and GetBudget.
+	CashFlows []BudgetCashFlow `json:"cash_flows,omitzero" db:"-"`
+}
+
+// BudgetCashFlow is what the past years left on a budget for one account (pyxis's cash flow): the budget's entries on the
+// account made before 1 January of this year, and its balancing entries.
+type BudgetCashFlow struct {
+	AccountID int64    `json:"account_id"`
+	CashFlow  int64    `json:"cash_flow"`
+	Account   *Account `json:"account,omitzero"`
 }
 
 // CanManage reports whether the budget may be changed, disabled or enabled: not read-only.
 func (b Budget) CanManage() bool {
 	return !b.ReadOnly
+}
+
+// CashFlow is what the past years left on the budget, all accounts together.
+func (b Budget) CashFlow() int64 {
+	var total int64
+	for _, cashFlow := range b.CashFlows {
+		total += cashFlow.CashFlow
+	}
+
+	return total
+}
+
+// HasPositiveCashFlow reports whether the past years left a surplus on the budget.
+func (b Budget) HasPositiveCashFlow() bool {
+	return b.CashFlow() > 0
+}
+
+// HasNegativeCashFlow reports whether the past years left an overrun on the budget.
+func (b Budget) HasNegativeCashFlow() bool {
+	return b.CashFlow() < 0
+}
+
+// HasCashFlowToBalance reports whether an account carries something for the budget, even when the accounts cancel out.
+func (b Budget) HasCashFlowToBalance() bool {
+	return len(b.CashFlows) > 0
 }
 
 // CanDisable reports whether the budget may be disabled: active, not read-only.

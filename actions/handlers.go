@@ -13,6 +13,7 @@ var Handlers = []cqs.Handler{
 	cqs.HandleCommand(enableAccount),
 	cqs.HandleQuery(findBudgets),
 	cqs.HandleQuery(getBudget),
+	cqs.HandleQuery(getBudgetCashFlowsByAccount),
 	cqs.HandleCommand(createOrUpdateBudget),
 	cqs.HandleCommand(disableBudget),
 	cqs.HandleCommand(enableBudget),

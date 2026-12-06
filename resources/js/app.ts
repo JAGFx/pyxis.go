@@ -5,6 +5,7 @@ import OverlayController from './controllers/overlay';
 import OverlayTriggerClickController from './controllers/overlay-trigger-click';
 import OverlayTriggerLongPressController from './controllers/overlay-trigger-long-press';
 import SearchFormController from './controllers/search-form';
+import TooltipController from './controllers/tooltip';
 
 declare global {
     interface Window {
@@ -31,3 +32,4 @@ app.register('overlay', OverlayController);
 app.register('overlay-trigger-click', OverlayTriggerClickController);
 app.register('overlay-trigger-long-press', OverlayTriggerLongPressController);
 app.register('search-form', SearchFormController);
+app.register('tooltip', TooltipController);

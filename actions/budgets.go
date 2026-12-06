@@ -3,8 +3,11 @@ package actions
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/numeric"
@@ -34,8 +37,15 @@ func findBudgets(ctx context.Context, query FindBudgets) ([]models.Budget, error
 	if query.Name != "" {
 		budgets = budgets.WhereLike("name", contains(query.Name), false)
 	}
+	found, err := budgets.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := withCashFlows(ctx, found); err != nil {
+		return nil, err
+	}
 
-	return budgets.Get(ctx)
+	return found, nil
 }
 
 type GetBudget struct {
@@ -45,7 +55,90 @@ type GetBudget struct {
 }
 
 func getBudget(ctx context.Context, query GetBudget) (models.Budget, error) {
-	return model.Find[models.Budget](ctx, query.ID)
+	budget, err := model.Find[models.Budget](ctx, query.ID)
+	if err != nil {
+		return models.Budget{}, err
+	}
+	budgets := []models.Budget{budget}
+	if err := withCashFlows(ctx, budgets); err != nil {
+		return models.Budget{}, err
+	}
+
+	return budgets[0], nil
+}
+
+// GetBudgetCashFlowsByAccount lists what the past years left on the budget for each active account, by account id as
+// pyxis; an account left with nothing is not listed.
+type GetBudgetCashFlowsByAccount struct {
+	cqs.Returns[[]models.BudgetCashFlow]
+
+	BudgetID int64
+}
+
+func getBudgetCashFlowsByAccount(ctx context.Context, query GetBudgetCashFlowsByAccount) ([]models.BudgetCashFlow, error) {
+	budget, err := getBudget(ctx, GetBudget{ID: query.BudgetID})
+	if err != nil || !budget.HasCashFlowToBalance() {
+		return nil, err
+	}
+	ids := make([]int64, len(budget.CashFlows))
+	for i, cashFlow := range budget.CashFlows {
+		ids[i] = cashFlow.AccountID
+	}
+	accounts, err := model.Query[models.Account]().WhereIn("id", ids).WhereEq("enabled", true).OrderBy("id").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	cashFlows := make([]models.BudgetCashFlow, 0, len(accounts))
+	for _, account := range accounts {
+		i := slices.IndexFunc(budget.CashFlows, func(cashFlow models.BudgetCashFlow) bool { return cashFlow.AccountID == account.ID })
+		cashFlows = append(cashFlows, models.BudgetCashFlow{AccountID: account.ID, CashFlow: budget.CashFlows[i].CashFlow, Account: &account})
+	}
+
+	return cashFlows, nil
+}
+
+// withCashFlows reads, in one query, what the past years left on each budget by account (pyxis's Budget::getCashFlow):
+// the sum of its entries made before 1 January of this year, and of its balancing entries; an account whose sum is zero
+// is left out.
+func withCashFlows(ctx context.Context, budgets []models.Budget) error {
+	if len(budgets) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(budgets))
+	for i, budget := range budgets {
+		ids[i] = budget.ID
+	}
+	thisYear := time.Date(date.Now(ctx).UTC().Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	type cashFlow struct {
+		BudgetID  int64
+		AccountID int64
+		CashFlow  int64
+	}
+	rows, err := db.Table("entries").
+		Select("budget_id", "account_id").
+		SelectRaw("sum(amount) as cash_flow").
+		WhereIn("budget_id", ids).
+		WhereGroup(func(q *db.Query) *db.Query {
+			return q.WhereLt("created_at", thisYear).OrWhereGroup(func(q *db.Query) *db.Query {
+				return q.WhereJSONContains("flags", models.FlagBalance)
+			})
+		}).
+		GroupBy("budget_id", "account_id").
+		HavingRaw("sum(amount) <> 0").
+		OrderBy("account_id").
+		Get[cashFlow](ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, row := range rows {
+		i := slices.IndexFunc(budgets, func(budget models.Budget) bool { return budget.ID == row.BudgetID })
+		budgets[i].CashFlows = append(budgets[i].CashFlows, models.BudgetCashFlow{AccountID: row.AccountID, CashFlow: row.CashFlow})
+	}
+
+	return nil
 }
 
 // CreateOrUpdateBudget creates a budget when ID is 0, changes the budget ID otherwise. Amount is in euros, as typed.
