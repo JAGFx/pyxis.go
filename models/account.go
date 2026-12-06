@@ -10,6 +10,21 @@ type Account struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	Entries     []Entry      `json:"entries,omitzero" model:"has_many"`
-	Assignments []Assignment `json:"assignments,omitzero" model:"has_many"`
+	Entries        []Entry      `json:"entries,omitzero" model:"has_many"`
+	Assignments    []Assignment `json:"assignments,omitzero" model:"has_many"`
+	HasEntries     *bool        `json:"has_entries,omitzero" model:"exists=entries"`
+	HasAssignments *bool        `json:"has_assignments,omitzero" model:"exists=assignments"`
+}
+
+// CanDisable reports whether the account may be disabled: active, without entry nor assignment.
+// An account read without WithExists("entries", "assignments") may not.
+func (a Account) CanDisable() bool {
+	return a.Enabled &&
+		a.HasEntries != nil && !*a.HasEntries &&
+		a.HasAssignments != nil && !*a.HasAssignments
+}
+
+// CanEnable reports whether the account may be enabled: disabled.
+func (a Account) CanEnable() bool {
+	return !a.Enabled
 }

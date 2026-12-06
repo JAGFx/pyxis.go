@@ -2,10 +2,13 @@ package actions
 
 import (
 	"context"
+	"net/http"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
+	"go.laravel.com/web"
 
 	"app/cqs"
 	"app/models"
@@ -20,7 +23,7 @@ type FindAccounts struct {
 }
 
 func findAccounts(ctx context.Context, query FindAccounts) ([]models.Account, error) {
-	accounts := model.Query[models.Account]().OrderBy("name")
+	accounts := accountsWithUse().OrderBy("name")
 	if query.Enabled != nil {
 		accounts = accounts.WhereEq("enabled", *query.Enabled)
 	}
@@ -35,7 +38,12 @@ type GetAccount struct {
 }
 
 func getAccount(ctx context.Context, query GetAccount) (models.Account, error) {
-	return model.Find[models.Account](ctx, query.ID)
+	return accountsWithUse().Find(ctx, query.ID)
+}
+
+// accountsWithUse reads whether each account has entries and assignments, which the rules of Account need.
+func accountsWithUse() *model.Builder[models.Account] {
+	return model.Query[models.Account]().WithExists("entries", "assignments")
 }
 
 // CreateOrUpdateAccount creates an account when ID is 0, renames the account ID otherwise. ID comes from the route, never from the form.
@@ -62,4 +70,36 @@ func createOrUpdateAccount(ctx context.Context, command CreateOrUpdateAccount) e
 	account.Name = command.Name
 
 	return model.Save(ctx, &account)
+}
+
+type DisableAccount struct {
+	ID int64
+}
+
+func disableAccount(ctx context.Context, command DisableAccount) error {
+	account, err := accountsWithUse().Find(ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !account.CanDisable() {
+		return web.Errorf(http.StatusForbidden, "Seul un compte actif sans entrée ni affectation peut être désactivé.")
+	}
+
+	return model.Update(ctx, &account, db.Values{"enabled": false})
+}
+
+type EnableAccount struct {
+	ID int64
+}
+
+func enableAccount(ctx context.Context, command EnableAccount) error {
+	account, err := model.Find[models.Account](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !account.CanEnable() {
+		return web.Errorf(http.StatusForbidden, "Ce compte est déjà actif.")
+	}
+
+	return model.Update(ctx, &account, db.Values{"enabled": true})
 }

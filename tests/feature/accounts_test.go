@@ -133,3 +133,80 @@ func TestAnIDSentWithANewAccountDoesNotRenameAnother(t *testing.T) {
 	client.AssertDatabaseHas("accounts", db.Values{"id": account.ID, "name": "Livret A"})
 	client.AssertDatabaseHas("accounts", db.Values{"name": "LDDS"})
 }
+
+func TestAnAccountWithoutEntryNorAssignmentIsDisabledThenEnabledAgain(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	disabled := fmt.Sprintf("/accounts/%d/disabled", account.ID)
+	htmx := client.WithHeader("HX-Request", "true")
+
+	client.Get("/accounts").AssertOK().
+		AssertSee(fmt.Sprintf(`hx-post="http://example.com%s" hx-swap="outerHTML" hx-target="#account-%d" type="button"`, disabled, account.ID)).
+		AssertSee("<small>Désactiver</small>").
+		AssertDontSee("<small>Activer</small>")
+
+	htmx.Post(disabled, nil).AssertOK().
+		AssertSee(fmt.Sprintf(`<li id="account-%d">`, account.ID)).
+		AssertSee(`<span class="line-through text-muted">Livret A</span>`).
+		AssertSee(fmt.Sprintf(`hx-delete="http://example.com%s"`, disabled)).
+		AssertSee("<small>Activer</small>").
+		AssertDontSee("<small>Désactiver</small>").
+		AssertDontSee("<html")
+	client.AssertDatabaseHas("accounts", db.Values{"id": account.ID, "enabled": false})
+
+	htmx.Delete(disabled).AssertOK().
+		AssertSee(`<span>Livret A</span>`).
+		AssertSee("<small>Désactiver</small>").
+		AssertDontSee("<small>Activer</small>").
+		AssertDontSee("<html")
+	client.AssertDatabaseHas("accounts", db.Values{"id": account.ID, "enabled": true})
+}
+
+func TestAnAccountWithAnEntryOrAnAssignmentCannotBeDisabled(t *testing.T) {
+	client := tests.New(t)
+	withEntry := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	client.Create(factories.Entry.For("account", withEntry))
+	withAssignment := client.Create(factories.Account, func(account *models.Account) { account.Name = "LDDS" })
+	client.Create(factories.Assignment.For("account", withAssignment))
+
+	client.Get("/accounts").AssertOK().AssertDontSee("Désactiver")
+
+	for _, account := range []models.Account{withEntry, withAssignment} {
+		client.WithHeader("HX-Request", "true").Post(fmt.Sprintf("/accounts/%d/disabled", account.ID), nil).
+			AssertForbidden().
+			AssertSee("Seul un compte actif sans entrée ni affectation peut être désactivé.")
+		client.AssertDatabaseHas("accounts", db.Values{"id": account.ID, "enabled": true})
+	}
+}
+
+func TestADisabledAccountCannotBeDisabledNorAnActiveOneEnabled(t *testing.T) {
+	client := tests.New(t)
+	active := client.Create(factories.Account)
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Enabled = false })
+
+	client.Delete(fmt.Sprintf("/accounts/%d/disabled", active.ID)).
+		AssertForbidden().AssertSee("Ce compte est déjà actif.")
+	client.Post(fmt.Sprintf("/accounts/%d/disabled", closed.ID), nil).
+		AssertForbidden().AssertSee("Seul un compte actif sans entrée ni affectation peut être désactivé.")
+
+	client.AssertDatabaseHas("accounts", db.Values{"id": active.ID, "enabled": true})
+	client.AssertDatabaseHas("accounts", db.Values{"id": closed.ID, "enabled": false})
+}
+
+func TestAnAccountDisabledWithoutHtmxGoesBackToTheList(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+
+	client.Post(fmt.Sprintf("/accounts/%d/disabled", account.ID), nil).
+		AssertRedirectToRoute("accounts.index").
+		AssertViewIs("accounts.index")
+	client.AssertDatabaseHas("accounts", db.Values{"id": account.ID, "enabled": false})
+}
+
+func TestAnUnknownAccountIsNeitherDisabledNorEnabled(t *testing.T) {
+	client := tests.New(t)
+
+	client.Post("/accounts/999/disabled", nil).AssertNotFound()
+	client.Delete("/accounts/999/disabled").AssertNotFound()
+	client.Post("/accounts/abc/disabled", nil).AssertNotFound()
+}

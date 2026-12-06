@@ -14,9 +14,13 @@ export default class OverlayController extends Controller<HTMLElement> {
         this.updateVisibility();
     }
 
+    // An overlay swapped out while open, as an item after its action, must not leave the page marked as covered.
     disconnect(): void {
         document.removeEventListener('overlay:open', this.handleOpen);
         document.removeEventListener('overlay:close', this.handleClose);
+        if (this.openValue) {
+            document.body.classList.remove('overlay-active');
+        }
     }
 
     open(): void {

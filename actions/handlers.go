@@ -9,4 +9,6 @@ var Handlers = []cqs.Handler{
 	cqs.HandleQuery(findAccounts),
 	cqs.HandleQuery(getAccount),
 	cqs.HandleCommand(createOrUpdateAccount),
+	cqs.HandleCommand(disableAccount),
+	cqs.HandleCommand(enableAccount),
 }

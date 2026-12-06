@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/accounts"
+	"app/handlers/disabledaccounts"
 	"app/handlers/home"
 )
 
@@ -21,6 +22,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Edit:   accounts.Edit,
 		Update: accounts.Update,
 	})
+	route.Post("/accounts/{account}/disabled", disabledaccounts.Store).Name("accounts.disabled.store")
+	route.Delete("/accounts/{account}/disabled", disabledaccounts.Destroy).Name("accounts.disabled.destroy")
 
 	route.Fallback(func(*web.Request) *web.Response {
 		return web.Abort(http.StatusNotFound)
