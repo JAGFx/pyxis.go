@@ -7,4 +7,6 @@ import (
 // Handlers lists the handler of every command and query, installed with the bus in bootstrap/app.go.
 var Handlers = []cqs.Handler{
 	cqs.HandleQuery(findAccounts),
+	cqs.HandleQuery(getAccount),
+	cqs.HandleCommand(createOrUpdateAccount),
 }

@@ -15,7 +15,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", home.Show).Name("home")
 
 	route.Resource("accounts", routing.Resource{
-		Index: accounts.Index,
+		Index:  accounts.Index,
+		Create: accounts.Create,
+		Store:  accounts.Store,
+		Edit:   accounts.Edit,
+		Update: accounts.Update,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

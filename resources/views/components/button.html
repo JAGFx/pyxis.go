@@ -1,0 +1,12 @@
+{{- $dir := or .Dir "left" -}}
+{{- $class := "space-x-2 flex items-center" -}}
+{{- if eq $dir "right"}}{{$class = "space-x-2 flex items-center justify-end"}}{{end -}}
+{{- $color := index (dict "primary" "bg-gradient-primary text-white" "acrylic" "bg-acrylic text-white" "transparent-25" "bg-white/25 text-white") (or .Color "primary") -}}
+{{- $size := index (dict "sm" "w-6 h-6" "default" "w-8 h-8" "lg" "w-10 h-10") (or .Size "default") -}}
+{{if .Href}}<a {{merge .Attrs (dict "href" .Href "class" $class)}}>{{else}}<button {{merge .Attrs (dict "type" "button" "class" $class)}}>{{end}}
+    {{if and .Label (eq $dir "right")}}<span class="text-white">{{.Label}}</span>{{end}}
+    <div class="{{$size}} rounded-full p-2 flex justify-center items-center {{$color}}">
+        <i class="{{icon .Icon}}"></i>
+    </div>
+    {{if and .Label (eq $dir "left")}}<span class="text-white">{{.Label}}</span>{{end}}
+{{if .Href}}</a>{{else}}</button>{{end}}

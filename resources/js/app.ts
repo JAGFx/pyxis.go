@@ -3,6 +3,7 @@ import htmx from 'htmx.org';
 
 import OverlayController from './controllers/overlay';
 import OverlayTriggerClickController from './controllers/overlay-trigger-click';
+import OverlayTriggerLongPressController from './controllers/overlay-trigger-long-press';
 
 declare global {
     interface Window {
@@ -25,3 +26,4 @@ window.htmx = htmx;
 const app = Application.start();
 app.register('overlay', OverlayController);
 app.register('overlay-trigger-click', OverlayTriggerClickController);
+app.register('overlay-trigger-long-press', OverlayTriggerLongPressController);

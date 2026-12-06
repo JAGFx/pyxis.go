@@ -16,6 +16,7 @@ var icons = map[string]string{
 	"disable":        "fa-solid fa-toggle-off",
 	"enable":         "fa-solid fa-toggle-on",
 	"transfer":       "fa-solid fa-right-left",
+	"create":         "fa-solid fa-wand-magic-sparkles",
 	"save":           "fas fa-paper-plane",
 	"search":         "fa-solid fa-magnifying-glass",
 	"back":           "fa-solid fa-arrow-left-long",

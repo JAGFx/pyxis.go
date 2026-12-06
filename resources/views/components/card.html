@@ -1,0 +1,5 @@
+{{- $color := index (dict "primary" "bg-gradient-primary" "acrylic" "bg-acrylic" "transparent" "bg-transparent") (or .Color "primary") -}}
+{{- $size := index (dict "default" "p-2" "lg" "px-7 py-6") (or .Size "default") -}}
+<div {{merge .Attrs (dict "class" (print "rounded-3xl text-white " $color " " $size))}}>
+    {{.Content}}
+</div>

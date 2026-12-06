@@ -1,0 +1,26 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Comptes"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "account" "Label" "Comptes" "Detail" (or .Account.Name "Ajouter") "Before" (render "back" .))}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "back"}}
+{{template "components.button" (dict "Href" (route "accounts.index") "Icon" "back" "Color" "acrylic")}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{if .Account.ID}}{{route "accounts.update" "account" .Account.ID}}{{else}}{{route "accounts.store"}}{{end}}">
+    {{csrfField}}
+    {{if .Account.ID}}{{methodField "PUT"}}{{end}}
+
+    {{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Required" true "Value" (old "name" .Account.Name))}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}

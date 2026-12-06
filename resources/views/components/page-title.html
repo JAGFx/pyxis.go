@@ -1,4 +1,7 @@
 <div class="sticky top-2 flex justify-start items-center flex-wrap z-10 space-x-1">
+    {{- with .Before}}
+    <div>{{.}}</div>
+    {{- end}}
     <div class="space-x-4 inline-flex justify-center items-center bg-acrylic p-2 pe-5 rounded-full">
         <div class="w-10 h-10 bg-gradient-primary text-white rounded-full p-2 flex justify-center items-center">
             <i class="{{icon .Icon}}"></i>

@@ -8,6 +8,10 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-end"}}
+{{template "components.button" (dict "Href" (route "accounts.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{end}}
+
 {{define "list"}}
 <ul id="accounts" class="space-y-2 flex flex-col">
     {{range .Accounts}}
@@ -19,13 +23,29 @@
 {{end}}
 
 {{define "item"}}
+{{- $actions := printf "account-%d-actions" .ID -}}
 <li id="account-{{.ID}}">
-    {{template "components.list-item" (dict "Content" (render "account" .))}}
+    {{template "components.overlay-trigger-long-press" (dict "Target" $actions "Content" (render "card" .))}}
+    {{template "components.overlay" (dict "ID" $actions "SubHeader" (render "actions-title" .) "Content" (render "actions" .))}}
 </li>
+{{end}}
+
+{{define "card"}}
+{{template "components.list-item" (dict "Content" (render "account" .))}}
 {{end}}
 
 {{define "account"}}
 <div class="flex justify-between items-center">
     <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
+</div>
+{{end}}
+
+{{define "actions-title"}}
+<h3 class="text-xl text-center p-2">{{.Name}}</h3>
+{{end}}
+
+{{define "actions"}}
+<div class="overlay-grid">
+    {{template "components.grid-action-button" (dict "URL" (route "accounts.edit" "account" .ID) "Icon" "edit" "Label" "Editer")}}
 </div>
 {{end}}
