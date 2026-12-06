@@ -3,6 +3,7 @@ export HOST_GID := $(shell id -g)
 
 IMAGE ?= pyxis-go
 GOLANGCI_LINT_VERSION := v2.15.0
+ACTIONLINT_VERSION := 1.7.12
 
 # Locally, Go and npm run in the app container; the CI sets GO=go NPM=npm to run the same targets on its runner.
 GO ?= bin/go
@@ -39,10 +40,13 @@ migrate:
 test: ## Go tests on MySQL, with the race detector
 	@$(GO) test -race ./...
 
-lint: ## golangci-lint (gofmt, go vet included), frontend lint, format and types
+lint: ## golangci-lint (gofmt, go vet included), frontend lint, format and types, GitHub workflows
 	@$(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
 	@$(NPM) run check
 	@$(NPM) run types:check
+	@for workflow in .github/workflows/*.yaml; do \
+		docker run --rm -i rhysd/actionlint:$(ACTIONLINT_VERSION) -stdin-filename "$$workflow" - < "$$workflow" || exit 1; \
+	done
 
 image: ## Production image, tagged $(IMAGE):latest
 	@docker build --pull --platform linux/amd64 -f docker/Dockerfile --target prod \

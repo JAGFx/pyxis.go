@@ -24,7 +24,7 @@ It builds the dev image, installs the npm dependencies, creates `.env` with an a
 | `make logs` | Follow the app logs (server, queue worker, Vite) |
 | `make migrate` | Run the migrations |
 | `make test` | Run the Go tests on MySQL, with the race detector |
-| `make lint` | golangci-lint (`gofmt`, `go vet` included), frontend lint, format and types |
+| `make lint` | golangci-lint (`gofmt`, `go vet` included), frontend lint, format and types, actionlint on the workflows |
 | `make shell` | A shell in the app container |
 | `make image` | Build the production image, `pyxis-go:latest` |
 | `make smoke` | Start the production image beside a throwaway MySQL and check it serves |
@@ -43,6 +43,10 @@ bin/npm run build
 ```
 
 The database is published on host port 3307 (`DB_PORT` to change it), user `root`, password `pyxis`, database `pyxis`.
+
+## CI
+
+`.github/workflows/ci.yaml` checks every branch push with the same Makefile targets, run on GitHub's runner with Go and Node at the Dockerfile's versions: `make lint`, `make test` beside a MySQL 8.2 service, and the production image built then started by `make smoke`. Run `make ci` before pushing to get the same verdict locally.
 
 ## Production image
 

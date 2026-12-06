@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 1.3a done: `make ci` runs lint, tests, the image and its smoke test. Next: 1.3b (the GitHub workflow, checked with `act`). Blocked: 1.3c waits for the GitHub repository.
+> **Status (2026-12-06):** 1.3b done: `.github/workflows/ci.yaml` runs the same targets, green under `act`. Next: 1.4, 1.5 or 1.6 (1.3c, the first run on GitHub, waits for the repository). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -20,7 +20,7 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | Done | |
 | 1.3 | Chaque changement est vérifié par la CI | 1.2 | Validated | |
 | 1.3a | Une seule commande vérifie tout en local | — | Done | |
-| 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | To do | |
+| 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
 | 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
 | 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
@@ -304,6 +304,7 @@ Every push is checked as pyxis's is: lint, tests on MySQL, and the production im
 - Versions: the CI reads `GO_VERSION` and `NODE_VERSION` from the Dockerfile, their only place; `.nvmrc` removed (nothing on the host reads it).
 - Before the repository: the workflow replayed once with `act`, in a throwaway container on the host's Docker, pinned; the `image` job skips the GitHub cache under `act` if it is missing there.
 - Checks: `make ci` green, then the workflow green under `act`, and one deliberate failure of each kind caught (Go format, failing test, broken Dockerfile, badly formatted YAML).
+- On the way (2026-12-06), 1.3b: actions at their current majors (checkout, setup-go and setup-node v7, setup-buildx v4, build-push v7); actionlint 1.7.12 reads each workflow on its standard input, so it needs no mount and runs the same on the host, the runner and under `act`; the MySQL service on the fixed port `3306:3306`, `DATABASE_URL` on `127.0.0.1:3306` (first the service name under `act`, then GitHub's dynamic port: `act` supports neither, its job containers run on the host's network; the port is free on GitHub's runners); the image job skips the GitHub cache under `act` (`!env.ACT`).
 - On the way (2026-12-06), 1.3a: the Makefile runs Go and npm through `GO ?= bin/go` and `NPM ?= bin/npm`, so the CI runs the same targets on its runner with `GO=go NPM=npm`; the golangci-lint version lives in the Makefile (`GOLANGCI_LINT_VERSION`). `vp check` formats YAML with the skeleton's settings (4 spaces, single quotes): the compose files reindented, their resolved configuration unchanged (`docker compose config` compared). The smoke test sends its requests from inside the app container (`wget`, `Host: localhost`): no published port to collide with, no `curl` needed on the host or the runner.
 
 **To settle**
@@ -447,6 +448,7 @@ Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, whic
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.3b: Checks (2026-12-06): actionlint clean, and catches a wrong step reference (`steps.version`); `vp check` covers `.github` (a double-quoted value flagged). The workflow replayed with `act` 0.2.99 (release checked against its checksums) from a throwaway Alpine container on the host's Docker, runner image `catthehacker/ubuntu:act-24.04`: the three jobs green in 194 s (golangci-lint 0 issues, `vp check`, `tsc`, actionlint; the tests on the MySQL service; the image built then « Smoke test passed »), no container left. On the way, two failures specific to `act`, described in §10.
 - 1.3a: Checks (2026-12-06): `make ci` green in about 30 s with the image cached (golangci-lint 0 issues, `vp check` and `tsc` green, tests with `-race`, image, smoke test). Deliberate failures, each reverted: imports badly grouped (goimports) and a badly formatted line (gofmt) fail `make lint`; a failing test fails `make test`; a double-quoted YAML value fails `make lint` (`vp check`); a wrong npm script fails `make image`; an entrypoint exiting before the server fails `make smoke` (« the app stopped », with the logs); no container nor network left by the smoke test.
 - 1.2c: Feature: the skeleton's tests still green with `TRUSTED_PROXIES` read at start; `make lint` green. Checks (2026-12-06) with `docker/compose.prod.yaml` on the rebuilt image: database, then app (dump, 3 migrations, healthy), then scheduler; `/` 200 on port 8080; the dump in the named volume, owned by the image's user; `schedule:list` shows `inspire` at the next hour and `schedule:work` ran it at 12:00:00 UTC (14 ms); `docker stop` of the scheduler in 0.2 s, exit 0. Trusted proxies: with `X-Forwarded-Proto: https`, the session cookie is `Secure` only when `TRUSTED_PROXIES` lists the caller (`127.0.0.1`), not when unset; `TRUSTED_PROXIES=not-an-ip` stops the app (« isn't an IP address or network »).
 - 1.2b: Checks (2026-12-06), on a throwaway MySQL 8.2 with a non-root user whose password needs encoding (`p@ss:w/rd%`, given as `p%40ss%3Aw%2Frd%25`): started together with the database, the app waits (about 20 s, the reason shown every fifth attempt), dumps, runs the 3 migrations, serves `/up`; restarted, « No migration to run » and no dump; one migration made pending (its tables dropped, its row deleted) with 3 older dumps and `BACKUP_RETENTION=2`: dump with the existing tables and rows, migration run, 2 dumps left; `RUN_MIGRATIONS=0`: no dump, the migration still pending; wrong password: « Access denied » shown, waits; `BACKUP_DIR` not writable: exits 1 before migrating; a migration in conflict: exits 1; `docker stop` under tini in 0.2 s, exit 0. shellcheck clean (it caught a `pipefail` race on `grep -q`, fixed).
@@ -492,6 +494,7 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - Every command of the binary refuses to start without `DATABASE_URL` once `SESSION_DRIVER` or `CACHE_STORE` is `database`, `key:generate --show` included (« CACHE_STORE is set to database, but the application has no database »). With the production image, a key is generated with `docker run --rm -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go ./app key:generate --show`.
 - The `Middleware` option receives the configuration but not the environment, and the configuration has no field for trusted proxies: a project reading them from the environment calls `config.ReadEnv` itself.
 - `migrate:status` fails when the database does not exist (« run `migrate` to create it ») while `migrate --force` creates it: the start of the image waits on `migrate:status`, so the database must exist beforehand (the MySQL image creates it from `MYSQL_DATABASE`).
+- `act` 0.2.99: job containers on the host's network, so a service is reachable neither by its name nor on a dynamic port (`job.services.<id>.ports`); two jobs installing Go at once in the shared tool cache made `setup-go` fail in one of them on the first run only; a failed run leaves its containers and volumes (`act-CI-*`). The volumes `act-toolcache` and `act-Create-*` on this machine predate this work.
 - The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
 
 ### Pyxis findings (not fixed)
