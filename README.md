@@ -12,7 +12,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 |---|---|
 | Dev environment | Docker, `make init` then `make up`, Go rebuilt and views reloaded on save |
 | Production image | Self-sufficient (waits for MySQL, dumps, migrates), the scheduler in a second container, `docker/compose.prod.yaml` |
-| CI | `make ci` locally; the GitHub workflow is written, it runs once the repository exists |
+| CI | Lint and tests on every push, on GitHub; `make ci` adds the production image and its smoke test locally |
 | CQS bus | `cqs.Dispatch` and `cqs.Ask`: validation, a transaction for commands, logs |
 | Data model | pyxis's seven tables, their models and factories |
 | Interface | pyxis's layout and theme, the menu and its navigation, French error pages, htmx and Stimulus |
@@ -49,7 +49,7 @@ The interface is mobile first, as pyxis: in a desktop browser, open the develope
 | `make shell` | A shell in the app container |
 | `make image` | Build the production image, `pyxis-go:latest` |
 | `make smoke` | Start the production image beside a throwaway MySQL and check it serves |
-| `make ci` | Everything the CI checks: lint, tests, image, smoke test |
+| `make ci` | Before a commit: lint, tests, image and smoke test |
 
 Saving a `.go` file rebuilds and restarts the server; frontend changes hot-reload through Vite.
 
@@ -67,7 +67,7 @@ The database is published on host port 3307 (`DB_PORT` to change it), user `root
 
 ## CI
 
-`.github/workflows/ci.yaml` checks every branch push with the same Makefile targets, run on GitHub's runner with Go and Node at the Dockerfile's versions: `make lint`, `make test` beside a MySQL 8.2 service, and the production image built then started by `make smoke`. Run `make ci` before pushing to get the same verdict locally.
+`.github/workflows/ci.yaml` checks every branch push with the same Makefile targets, run on GitHub's runner with Go and Node at the Dockerfile's versions: `make lint`, and `make test` beside a MySQL 8.2 service. Pushes do not build the production image: run `make ci` before each commit, which also builds it and starts it with `make smoke`.
 
 ## Production image
 

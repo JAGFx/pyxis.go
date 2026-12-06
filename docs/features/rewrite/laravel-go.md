@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `main`, the trunk, on GitHub [JAGFx/pyxis.go](https://github.com/JAGFx/pyxis.go) (public, SHA-256; §7 *`main`, the trunk*, *Repository in SHA-256*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 2.4d done: an entry is removed after confirmation, unless flagged; the header reloads, and a linked entry's amount goes back to its assignment. Next: 2.4e (searching the entries). Blocked: —.
+> **Status (2026-12-06):** 1.3 reworked: pushes are linted and tested, the production image leaves them for the tags (5.1, validated). Next: 5.1 (the release on tags), then 2.4e (searching the entries). Blocked: —.
 
 ## Plan
 
@@ -18,7 +18,7 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.2a | L'image de prod se construit | — | Done | |
 | 1.2b | Au démarrage, l'image attend la base, la sauvegarde et la migre | 1.2a | Done | |
 | 1.2c | Le planificateur tourne dans un second conteneur, et l'ensemble se lance comme en prod | 1.2b | Done | |
-| 1.3 | Chaque changement est vérifié par la CI | 1.2 | Done | |
+| 1.3 | Chaque changement est vérifié par la CI | 1.2 | Done (reworked 2026-12-06) | |
 | 1.3a | Une seule commande vérifie tout en local | — | Done | |
 | 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
 | 1.3c | La CI passe sur GitHub | 1.3b | Done | |
@@ -68,7 +68,7 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 4.1 | Des données de démo se chargent en local | 2.5 | To do | |
 | 4.2 | Les données d'une base pyxis sont reprises | 2.5 | To do | |
 | 5   | **Livraison** | | | |
-| 5.1 | Une image est publiée à chaque tag | 1.3 | To do | |
+| 5.1 | Une image est publiée à chaque tag | 1.3 | Validated | |
 
 Logical order: 1.1 to 1.3 first, to run the whole chain (Docker dev environment, production image, CI) on an almost empty app: with the bus, the most uncertain parts of the R&D. 1.4, 1.5 and 1.6 can run in parallel after 1.1. Domains follow their links: an entry needs an account, a budget and an assignment; periodic entries create entries. Each domain brings its pyxis tests rewritten in Go. Operations need entries and are independent of each other. The data import waits for a stable data model (after 2.5). Delivery last; no deployment step, the published image is run outside the repository (§7 *Self-sufficient image, run outside the repository*).
 
@@ -329,8 +329,8 @@ Every push is checked as pyxis's is: lint, tests on MySQL, and the production im
 - Frontend lint: the skeleton's `npm run check` (`vp check`: lint, format, YAML included) and `npm run types:check`; no stylelint (§7 *CI on GitHub runners*). The two compose files reformatted.
 - Workflows: actionlint, from its official image at a pinned version, in `make lint`.
 - Tests: `go test -race ./...` on MySQL 8.2 (a service in the CI, `DATABASE_URL` in the environment, root for the `pyxis_test_N` copies).
-- Image in the CI: the production image built with buildx and the GitHub cache, not pushed (5.1); `docker/smoke-test.sh` starts it with a throwaway MySQL 8.2, waits for `/up` 200, checks `/`, shows the logs on failure, cleans up; the same script in `make ci`.
-- Workflow `.github/workflows/ci.yaml`: on every branch push (tags ignored) and `workflow_call` (5.1), as pyxis; cancel in progress per branch; `contents: read`; three parallel jobs `lint`, `test`, `image`, Go and npm caches; no `pull_request` trigger (one developer, branch pushes cover it).
+- Image in the CI: the production image built with buildx and the GitHub cache, not pushed (5.1); `docker/smoke-test.sh` starts it with a throwaway MySQL 8.2, waits for `/up` 200, checks `/`, shows the logs on failure, cleans up; the same script in `make ci`. First on every push, then (2026-12-06) on tags only, by the release (§6 5.1); `make ci` keeps it before each commit.
+- Workflow `.github/workflows/ci.yaml`: on every branch push (tags ignored) and `workflow_call` (5.1), as pyxis; cancel in progress per branch; `contents: read`; two parallel jobs `lint` and `test` (a third, `image`, until 2026-12-06), Go and npm caches; no `pull_request` trigger (one developer, branch pushes cover it).
 - Versions: the CI reads `GO_VERSION` and `NODE_VERSION` from the Dockerfile, their only place; `.nvmrc` removed (nothing on the host reads it).
 - Before the repository: the workflow replayed once with `act`, in a throwaway container on the host's Docker, pinned; the `image` job skips the GitHub cache under `act` if it is missing there.
 - Checks: `make ci` green, then the workflow green under `act`, and one deliberate failure of each kind caught (Go format, failing test, broken Dockerfile, badly formatted YAML).
@@ -567,6 +567,29 @@ The user records the movements of their accounts: sees their entries newest firs
 **To settle**
 
 —
+### 5.1 Une image est publiée à chaque tag
+
+A version of the app is released by pushing a `v*` tag: its production image is checked, then published on GitHub's registry, where the server pulls it; pushes no longer build it. Follows the CI (1.3), whose checks it runs first; deploying stays outside the repository (§7 *Self-sufficient image, run outside the repository*).
+
+**Spec**
+
+- « Tant sur la partie CI, la partie build & déploiement, la partie archi. » (R4)
+- « dans l'idée b) pour le flow complet » (Q5: an image published on each tag)
+- Decisions it applies: §7 *Docker image published on each tag*, *CI on GitHub runners*, *`main`, the trunk*.
+
+**Decided**
+
+- Pushes: lint and tests only, on every branch as before (§6 1.3); `make ci` stays whole locally (lint, tests, image, smoke test), so a broken Dockerfile is caught before the commit rather than at the tag. Not kept: `make ci` without the image. (5.1-1)
+- Release: `.github/workflows/release.yaml` on `v*` tags, pyxis's trigger: the CI called on the tagged commit (`workflow_call`), then the image built once, started by `make smoke`, pushed only when green. Not kept: pyxis's `cd.yaml`, which publishes without tests nor smoke test. (5.1-2)
+- Image: `ghcr.io/jagfx/pyxis-go`, tagged with the git tag (`v1.2.0`) and `latest`, as pyxis; `linux/amd64`; `VERSION`, `REVISION` and `CREATED` as `make image`; the Dockerfile's labels get `org.opencontainers.image.source`, which links the package to the repository. (5.1-3)
+- Cache: none that would hit, a tag reading only its own GitHub cache and `main`'s, and `main` no longer building the image: each tag builds cold (3 min 37 s on the first CI run), tags being rare. Not kept: a registry cache (a `buildcache` tag in the package). (5.1-4)
+- Visibility: the package public, as pyxis's `pyxis-php` (pulled anonymously, deduced from the existing); GHCR may create it private: checked after the first tag (§9). (5.1-5)
+- Real check: a first tag pushed, which publishes an image: its version asked to the user then. (5.1-6)
+- Sub-steps: the image out of the push CI (§6 1.3, README, CLAUDE.md); then the release (`release.yaml`, the Dockerfile's label, README). One commit each.
+
+**To settle**
+
+—
 
 ## 7. Decisions
 
@@ -680,6 +703,7 @@ Not kept: a cron (supercronic) beside the server in one container; Laravel for G
 Lint (`gofmt`, `go vet`, `golangci-lint`, stylelint), tests (`go test -race`, the database as a service), production image build; on GitHub's runners with the Go and npm caches. Release on `v*` tags reusing the CI (`workflow_call`), pushing to ghcr. Until the repository exists: `make ci` in the dev container, and `act` for the workflows. (E9, no objection from the user)
 Then (2026-12-06, step 1.3): no stylelint, the skeleton's `npm run check` (`vp check`) and `npm run types:check` instead; golangci-lint includes `gofmt` and `go vet`; the production image is also started against MySQL (smoke test). (the user)
 Not kept: a CI image built first and every job run inside it, as pyxis: slower, only for exact parity with dev.
+Then (2026-12-06, 5.1): the production image leaves the push CI, built on `v*` tags only by the release, which runs the CI first and publishes the image once started; pyxis builds its production image on tags only. (the user: « on va pas s'amuser à build une nouvelle image à chaque push sur main »)
 
 ### The bus, an in-app Laravel package (2026-12-06)
 
@@ -786,6 +810,7 @@ Cost: every commit hash changed (none was cited); each git tool is checked on SH
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
 - 1.3c: Checks (2026-12-06): the conversion to SHA-256 compared with the old history, every commit's authors, dates, message and diff identical but for the hashes, and the same final tree (`git archive`); the working tree clean afterwards, from the host and from the dev container. The first run on GitHub (on `054b506`), with empty caches, green in 3 min 42 s: Lint 2 min 22 s, Test 1 min 32 s, Production image 3 min 37 s (build and smoke test).
+- 1.3 (reworked 2026-12-06): Checks: `make ci` green, actionlint included, the image still built and started locally.
 - 2.4d: Feature (`tests/feature/entries_test.go`), pyxis's removal untested: the overlay offers Supprimer in the secondary color, an `hx-delete` confirmed by « Supprimer « Courses "bio" » ? Cette action est définitive. » (the quotes escaped); removed through htmx, an empty answer with `HX-Trigger: balance-changed`, the other entry kept; a plain request redirected to the list; an entry of -80 on an assignment of 100: -50 refused (« 20.00 € »), the entry removed, -50 accepted; a flagged entry not removed (403, htmx or not); an unknown entry and a non-numeric id answer 404. `tests/feature/balance_test.go`: the loader listens to `balance-changed`. Checks (2026-12-06): without the flag refused, or without `HX-Trigger`, a test fails; Playwright on the dev server (Chromium, 412×915): -20 entered on Voiture (header 8 200.00 → 8 180.00 €, Voiture 1 480.00 €); the long press offers Supprimer; « Supprimer « Contrôle 2.4d » ? Cette action est définitive. », cancelled nothing is sent, confirmed the item goes, the header back to 8 200.00 € with one more `/balance`, no page load, no overlay left open, Voiture back to 1 500.00 €; no console error nor warning, no failed request. `make ci` green.
 - 2.4c: Feature (`tests/feature/entries_test.go`), pyxis's `CreateOrUpdateEntryHandlerTest` and both `HasEnoughAmountAssignmentValidatorTest` rewritten through the form, pyxis's untested `EntryVoter` covered: the list's Ajouter and each item's overlay with Editer; the new form titled « Ajouter », the active accounts by name (the first selected, `hx-get` on the form's URL into `#assignment-field`), Nom, Budget (« -- Pas de budget -- », the active budgets), Montant blank, the first account's assignments (« -- Pas d'affectation -- »), a disabled account and budget and another account's assignment left out; htmx changing the account gets that account's assignments alone with `Vary`, the same URL without htmx the whole form, a blank account none; a spending (« -12.5 » stored -1250, no budget, no assignment, no flag) and a provision entered, newest first in the list; a blank, disabled or unknown account, a blank or 256-character name, 0, « -0.00 », three decimals, a disabled or unknown budget refused with pyxis's messages, the amount kept, nothing stored, 255 accented characters accepted; an assignment of 100: -200 refused with « 100.00 € » and the assignment kept selected, -50 then -50 accepted, -0.01 refused with « 0.00 € », +20 then -20 accepted; another account's or an unknown assignment refused under Affectation à utiliser, with a budget « Une affectation ne peut être utilisée que pour une entrée sans budget. »; the edit form with its values selected, `PUT`, no assignment field nor `hx-get`, the change stored and its date kept, its title kept after a failed change; a linked entry: -1 000.01 refused with « 1 000.00 € » (its stored -150 left out), -400 accepted, an assignment sent with it ignored (balances 600 and 1 000), a budget refused under Budget, another account refused under Compte; an unlinked one moved and given a budget; a flagged entry's form and change answer 403 with the message, unchanged; an unknown or non-numeric entry 404. Unit (`models/entry_test.go`, pyxis's `EntryTest`): only an entry without flag can be managed. Checks (2026-12-06): without the stored amount left out, or without the assignment's account checked, a test fails; Playwright on the dev server (Chromium, 412×915): Ajouter opens the form on LDDS with its assignment, choosing Livret A swaps in its three; -2 000 on Voiture refused with « 1 500.00 € », the account, the assignment and the name kept; -20 accepted, listed first, the header at 8 180.00 €; a long press opens the overlay, Editer the form without assignment, moving to LDDS refused, -25 accepted; no console error, no failed request; the entry removed from the dev database afterwards. `make ci` green.
 - 2.4b: Feature (`tests/feature/balance_test.go`), pyxis's `GetAmountBalanceHandlerTest` (every account) and `FindAccountIdsHandlerTest` rewritten through the header: `/`, `/entries` and `/accounts` load it once shown (`hx-get` on `/balance`, `hx-trigger="load"`); two accounts with a spending, a provision and an assignment each give a balance of 1 250.00 €, 600.00 € of spending (the assignments set aside) and 450.00 € of provision, in the gradient card, without the layout; the accounts by name, a disabled one included, each with its total (0.00 €, 350.00 €, 900.00 €), no « Voir tous les comptes » with three; with five, the first three and the link to the accounts list; without account, 0.00 € three times and no accounts block, an account without entry at 0.00 €. `accounts_test.go`: the split of account 0 answers 404. Checks (2026-12-06): Playwright on the dev server (Chromium, 412×915): the header loads on the entries, home, accounts, budgets, assignments and 404 pages, 8 200.00 € as the dev database's entries add up (LDDS 1 850.00 €, Livret A 6 350.00 €, the disabled account at 0.00 €); none without JavaScript; no console error, no failed request; the look matches pyxis's `capture2.jpg`, less its Transfert button (3.1). `make ci` green.
