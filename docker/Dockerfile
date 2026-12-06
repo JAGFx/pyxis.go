@@ -86,8 +86,9 @@ COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint
 WORKDIR /app
 COPY --from=build /out/app ./app
 COPY --from=assets /app/public ./public
-RUN mkdir -p storage/app/private storage/app/public storage/framework/sessions storage/logs \
-    && chown -R pyxis:pyxis storage
+# /backups: a mount point for BACKUP_DIR that a named volume inherits writable
+RUN mkdir -p storage/app/private storage/app/public storage/framework/sessions storage/logs /backups \
+    && chown -R pyxis:pyxis storage /backups
 
 # Settings the skeleton's .env.example gives and the framework defaults differ on;
 # APP_KEY, APP_URL and DATABASE_URL come from whoever runs the image.

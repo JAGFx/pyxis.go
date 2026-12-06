@@ -30,6 +30,9 @@ func Options() laravel.Options {
 			Health:   "/up",
 		},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// In production, Traefik serves HTTPS and describes the visitor's request in X-Forwarded-* headers.
+			m.Proxies = config.ReadEnv(cfg.App.BasePath).List("TRUSTED_PROXIES")
+
 			m.Web.Append(auth.Session[models.User]{})
 
 			m.Web.Append(inertia.Middleware{

@@ -41,3 +41,31 @@ bin/npm run build
 ```
 
 The database is published on host port 3307 (`DB_PORT` to change it), user `root`, password `pyxis`, database `pyxis`.
+
+## Production image
+
+`make image` builds the production image, `pyxis-go:latest`. It is self-sufficient: at start it waits for its database, dumps it before pending migrations, runs them, then serves on port 8000. The same image started with `./app schedule:work` runs the scheduled tasks.
+
+`docker/compose.prod.yaml` runs it as on the server (app, scheduler, MySQL 8.2), the model for the server's own compose file:
+
+```shell
+make image
+export APP_KEY=$(docker run --rm --entrypoint ./app -e SESSION_DRIVER=cookie -e CACHE_STORE=memory pyxis-go key:generate --show)
+docker compose -f docker/compose.prod.yaml up -d
+```
+
+Open http://localhost:8080. Every `docker compose` command on this file needs `APP_KEY`: on a server, keep the settings in a `.env` file next to the compose file.
+
+| Variable | Meaning |
+|---|---|
+| `APP_KEY` | Required. The encryption key, one per environment, generated as above. |
+| `APP_URL` | The public URL. In production the app answers only its host, other hosts get a 400. |
+| `DATABASE_URL` | `mysql://user:password@host:3306/database`, special characters of the password percent-encoded. |
+| `TRUSTED_PROXIES` | The reverse proxies (Traefik) whose `X-Forwarded-*` headers to trust: IPs or CIDR networks, comma-separated (pyxis's `127.0.0.1,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8` works as is), or `*` when only the proxy can reach the app. Symfony's `REMOTE_ADDR` does not exist here: use `*`. |
+| `BACKUP_DIR` | Optional. Where to dump the database before migrating; writable by uid 10001. |
+| `BACKUP_RETENTION` | Dumps kept in `BACKUP_DIR`, 10 by default. |
+| `RUN_MIGRATIONS` | `0` on every container but the app (the scheduler). |
+
+`/up` answers 200 once the app has started, whatever the host: point the platform's health check at it.
+
+Every command of the image goes through the start (waiting for the database, migrations). A command that needs no database skips it with `--entrypoint ./app`, as the key generation above.

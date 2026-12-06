@@ -1,0 +1,66 @@
+# The production image run as on the server: the app, its scheduler and MySQL 8.2.
+# A model for the server, and the local check of the image built by `make image`:
+#   APP_KEY=base64:... docker compose -f docker/compose.prod.yaml up -d
+# Behind Traefik: set APP_URL to the public URL, TRUSTED_PROXIES to Traefik's network,
+# drop the published port and add the Traefik labels of the server.
+name: pyxis-go-prod
+
+x-app: &app
+  image: ${PYXIS_IMAGE:-pyxis-go:latest}
+  restart: unless-stopped
+  environment: &env
+    APP_KEY: ${APP_KEY:?set APP_KEY (README, Production image)}
+    APP_URL: ${APP_URL:-http://localhost:8080}
+    DATABASE_URL: mysql://pyxis:${DB_PASSWORD:-pyxis}@db:3306/pyxis
+    TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+
+services:
+  app:
+    <<: *app
+    environment:
+      <<: *env
+      BACKUP_DIR: /backups
+    volumes:
+      - backups:/backups
+    ports:
+      - "${APP_PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/up"]
+      interval: 10s
+      timeout: 3s
+      start_period: 2m
+      retries: 3
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Same image, started on the scheduler; the app alone runs the migrations.
+  scheduler:
+    <<: *app
+    command: ["./app", "schedule:work"]
+    environment:
+      <<: *env
+      RUN_MIGRATIONS: "0"
+    depends_on:
+      app:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.2
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: pyxis
+      MYSQL_USER: pyxis
+      MYSQL_PASSWORD: ${DB_PASSWORD:-pyxis}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:
+  backups:
