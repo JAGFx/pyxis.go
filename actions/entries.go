@@ -227,3 +227,21 @@ func createOrUpdateEntry(ctx context.Context, command CreateOrUpdateEntry) error
 
 	return model.Save(ctx, &entry)
 }
+
+// RemoveEntry removes the entry ID, unless the application made it; a linked entry's amount goes back to its
+// assignment, whose balance counts its entries.
+type RemoveEntry struct {
+	ID int64
+}
+
+func removeEntry(ctx context.Context, command RemoveEntry) error {
+	entry, err := model.Find[models.Entry](ctx, command.ID)
+	if err != nil {
+		return err
+	}
+	if !entry.CanManage() {
+		return ErrFlaggedEntry
+	}
+
+	return model.Delete(ctx, &entry)
+}

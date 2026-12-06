@@ -466,7 +466,7 @@ func TestALinkedEntryTakesNoBudgetAndStaysOnItsAccount(t *testing.T) {
 	client.AssertDatabaseHas("entries", db.Values{"id": free.ID, "account_id": another.ID, "budget_id": budget.ID})
 }
 
-func TestAFlaggedEntryIsNotChanged(t *testing.T) {
+func TestAFlaggedEntryIsNeitherChangedNorRemoved(t *testing.T) {
 	client := tests.New(t)
 	account := client.Create(factories.Account)
 	entry := client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
@@ -477,6 +477,8 @@ func TestAFlaggedEntryIsNotChanged(t *testing.T) {
 		AssertSee("Une entrée étiquetée ne peut être ni modifiée ni supprimée.")
 	client.Post(fmt.Sprintf("/entries/%d", entry.ID), with(entryForm(account, "Changée", "-10", nil, nil), "_method", "PUT")).
 		AssertForbidden()
+	client.WithHeader("HX-Request", "true").Delete(fmt.Sprintf("/entries/%d", entry.ID)).AssertForbidden()
+	client.Delete(fmt.Sprintf("/entries/%d", entry.ID)).AssertForbidden()
 	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "name": "Équilibrage", "amount": -5000})
 }
 
@@ -487,5 +489,54 @@ func TestAnUnknownEntryIsNotFound(t *testing.T) {
 	client.Get("/entries/999/edit").AssertNotFound()
 	client.Get("/entries/abc/edit").AssertNotFound()
 	client.Post("/entries/999", with(entryForm(account, "Courses", "-10", nil, nil), "_method", "PUT")).AssertNotFound()
+	client.WithHeader("HX-Request", "true").Delete("/entries/999").AssertNotFound()
+	client.Delete("/entries/abc").AssertNotFound()
 	client.AssertDatabaseCount("entries", 0)
+}
+
+func TestAnEntryIsRemovedAfterConfirmationAndTheBalanceReloaded(t *testing.T) {
+	client := tests.New(t)
+	entry := client.Create(factories.Entry, func(entry *models.Entry) { entry.Name = `Courses "bio"` })
+	kept := client.Create(factories.Entry, func(entry *models.Entry) { entry.Name = "Loyer" })
+	remove := fmt.Sprintf("/entries/%d", entry.ID)
+
+	client.Get("/entries").AssertOK().
+		AssertSeeInOrder(
+			fmt.Sprintf(`<div id="entry-%d-actions" data-controller="overlay"`, entry.ID),
+			"<small>Editer</small>",
+			fmt.Sprintf(`space-y-2" hx-confirm="Supprimer « Courses &#34;bio&#34; » ? Cette action est définitive." hx-delete="http://example.com%s" hx-swap="delete" hx-target="#entry-%d" type="button"`, remove, entry.ID),
+			`<div class="w-12 h-12 rounded-full p-2 flex justify-center items-center bg-gradient-secondary text-white">`,
+			`<i class="fa-solid fa-trash-can text-[1.2rem]"></i>`,
+			"<small>Supprimer</small>",
+		)
+
+	removed := client.WithHeader("HX-Request", "true").Delete(remove).AssertOK().
+		AssertHeader("HX-Trigger", "balance-changed").AssertHeader("Vary", "HX-Request")
+	if removed.Body != "" {
+		t.Errorf("the removal answers %q, want nothing: htmx removes the item itself", removed.Body)
+	}
+	client.AssertDatabaseMissing("entries", db.Values{"id": entry.ID})
+	client.AssertDatabaseHas("entries", db.Values{"id": kept.ID})
+
+	client.Delete(fmt.Sprintf("/entries/%d", kept.ID)).AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseCount("entries", 0)
+}
+
+func TestARemovedEntryGivesItsAmountBackToItsAssignment(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	assignment := funding(client, account, "Vacances", 10000)
+	enter := func(name, amount string) *webtest.Response {
+		return client.From("/entries/create").Post("/entries", entryForm(account, name, amount, nil, &assignment))
+	}
+	enter("Hôtel", "-80").AssertRedirectToRoute("entries.index")
+	hotel, err := model.Query[models.Entry]().Where("name", "=", "Hôtel").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	enter("Train", "-50").AssertRedirectBackWithErrors("amount").AssertSee("montant restant de l&#39;affectation : 20.00 €.")
+	client.Delete(fmt.Sprintf("/entries/%d", hotel.ID)).AssertRedirectToRoute("entries.index")
+	enter("Train", "-50").AssertRedirectToRoute("entries.index")
+	client.AssertDatabaseHas("entries", db.Values{"name": "Train", "assignment_id": assignment.ID})
 }

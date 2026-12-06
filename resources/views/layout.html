@@ -14,7 +14,7 @@
     </head>
     <body>
         <main class="min-h-lvh flex flex-col">
-            {{block "balance" .}}<div id="balance" class="flex-none" hx-get="{{route "balance.show"}}" hx-trigger="load"></div>{{end}}
+            {{block "balance" .}}<div id="balance" class="flex-none" hx-get="{{route "balance.show"}}" hx-trigger="load, balance-changed from:body"></div>{{end}}
 
             <div class="flex-auto px-2 space-y-2 mb-16">
                 {{block "content" .}}{{end}}

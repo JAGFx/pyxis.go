@@ -74,5 +74,6 @@
 {{define "actions"}}
 <div class="overlay-grid">
     {{template "components.grid-action-button" (dict "URL" (route "entries.edit" "entry" .ID) "Icon" "edit" "Label" "Editer")}}
+    {{template "components.grid-action-button" (dict "Icon" "remove" "Label" "Supprimer" "Color" "secondary" "Attrs" (dict "hx-delete" (route "entries.destroy" "entry" .ID) "hx-target" (printf "#entry-%d" .ID) "hx-swap" "delete" "hx-confirm" (printf "Supprimer « %s » ? Cette action est définitive." .Name)))}}
 </div>
 {{end}}

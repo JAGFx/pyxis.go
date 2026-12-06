@@ -10,9 +10,9 @@ import (
 	"app/tests"
 )
 
-func TestEveryPageLoadsTheBalanceOnceShown(t *testing.T) {
+func TestEveryPageLoadsTheBalanceOnceShownAndWhenItChanges(t *testing.T) {
 	client := tests.New(t)
-	loader := `<div id="balance" class="flex-none" hx-get="http://example.com/balance" hx-trigger="load"></div>`
+	loader := `<div id="balance" class="flex-none" hx-get="http://example.com/balance" hx-trigger="load, balance-changed from:body"></div>`
 
 	client.Get("/").AssertOK().AssertSee(loader)
 	client.Get("/entries").AssertOK().AssertSee(loader)

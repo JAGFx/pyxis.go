@@ -211,3 +211,20 @@ func assignmentsOf(r *web.Request, accountID int64) ([]models.Assignment, error)
 
 	return cqs.Ask(r, actions.FindAssignments{AccountID: accountID})
 }
+
+// Destroy answers htmx with nothing, the item removing itself, and the balance to reload; a plain request with the
+// list.
+func Destroy(r *web.Request) *web.Response {
+	id, err := r.PathInt("entry")
+	if err != nil {
+		return web.Fail(err)
+	}
+	if err := cqs.Dispatch(r, actions.RemoveEntry{ID: id}); err != nil {
+		return web.Fail(err)
+	}
+	if r.Header.Get("HX-Request") == "" {
+		return web.RedirectRoute("entries.index").WithHeader("Vary", "HX-Request")
+	}
+
+	return web.Text("").WithHeader("HX-Trigger", "balance-changed").WithHeader("Vary", "HX-Request")
+}
