@@ -18,17 +18,30 @@ import (
 )
 
 // FindPeriodicEntries lists the periodic entries by name, each with its account, its assignment and its budgets: the
-// enabled or the disabled ones when Enabled is given, all of them otherwise.
+// enabled or the disabled ones when Enabled is given, all of them otherwise; and, when given, only those whose name
+// contains Name, whatever its case, and of the Type: a « Balance » has no budget and an amount, a provision budgets and
+// no amount (pyxis's repository).
 type FindPeriodicEntries struct {
 	cqs.Returns[[]models.PeriodicEntry]
 
 	Enabled *bool
+	Name    string
+	Type    models.EntryType
 }
 
 func findPeriodicEntries(ctx context.Context, query FindPeriodicEntries) ([]models.PeriodicEntry, error) {
 	periodicEntries := model.Query[models.PeriodicEntry]().With("account").With("assignment").With("budgets").OrderBy("name")
 	if query.Enabled != nil {
 		periodicEntries = periodicEntries.WhereEq("enabled", *query.Enabled)
+	}
+	if query.Name != "" {
+		periodicEntries = periodicEntries.WhereLike("name", contains(query.Name), false)
+	}
+	switch query.Type {
+	case models.TypeSpent:
+		periodicEntries = periodicEntries.DoesntHave("budgets").WhereNotNull("amount")
+	case models.TypeForecast:
+		periodicEntries = periodicEntries.Has("budgets").WhereNull("amount")
 	}
 
 	return periodicEntries.Get(ctx)

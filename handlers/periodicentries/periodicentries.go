@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"go.laravel.com/numeric"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/actions"
@@ -14,17 +16,45 @@ import (
 
 type index struct {
 	PeriodicEntries []models.PeriodicEntry
+	Search          search
 }
 
-// Index lists the active periodic entries by name, as pyxis.
+// search is the list's search form, from the query string: Enabled is all, yes or no; a blank Type is any.
+type search struct {
+	Enabled string           `json:"enabled"`
+	Name    string           `json:"name"`
+	Type    models.EntryType `json:"type"`
+}
+
+func (s *search) Rules() validation.Rules {
+	return validation.For(s,
+		rule.Field(&s.Enabled, rule.In("all", "yes", "no")),
+	)
+}
+
+// Index lists the periodic entries by name, the active ones without search, as pyxis; htmx searching gets the list
+// alone.
 func Index(r *web.Request) *web.Response {
-	enabled := true
-	periodicEntries, err := cqs.Ask(r, actions.FindPeriodicEntries{Enabled: &enabled})
+	search := search{Enabled: "yes"}
+	if err := r.QueryInto(&search); err != nil {
+		return web.Fail(err)
+	}
+	query := actions.FindPeriodicEntries{Name: search.Name, Type: search.Type}
+	if search.Enabled != "all" {
+		enabled := search.Enabled == "yes"
+		query.Enabled = &enabled
+	}
+	periodicEntries, err := cqs.Ask(r, query)
 	if err != nil {
 		return web.Fail(err)
 	}
 
-	return web.View("periodic-entries.index", index{PeriodicEntries: periodicEntries})
+	res := web.View("periodic-entries.index", index{PeriodicEntries: periodicEntries, Search: search}).WithHeader("Vary", "HX-Request")
+	if r.Header.Get("HX-Request") != "" {
+		res = res.Fragment("list")
+	}
+
+	return res
 }
 
 type form struct {

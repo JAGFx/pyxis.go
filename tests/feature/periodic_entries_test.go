@@ -89,7 +89,7 @@ func TestThePeriodicEntriesListLinksToTheNewFormAndToEachPeriodicEntryActions(t 
 	periodic := client.Create(factories.PeriodicEntry, func(periodic *models.PeriodicEntry) { periodic.Name = "Loyer" })
 
 	client.Get("/periodic-entries").AssertOK().
-		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/periodic-entries/create">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/periodic-entries/create">`).
 		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="periodic-entry-%d-actions"`, periodic.ID)).
 		AssertSeeInOrder(
 			fmt.Sprintf(`<div id="periodic-entry-%d-actions" data-controller="overlay"`, periodic.ID),
@@ -427,4 +427,94 @@ func TestAPeriodicEntryIsRemovedAfterConfirmationItsEntriesAndBudgetsKept(t *tes
 
 	client.Delete(fmt.Sprintf("/periodic-entries/%d", kept.ID)).AssertRedirectToRoute("periodic-entries.index")
 	client.AssertDatabaseCount("periodic_entries", 0)
+}
+
+func TestThePeriodicEntriesAreSearchedByStateNameAndType(t *testing.T) {
+	client := tests.New(t)
+	budget := client.Create(factories.Budget)
+	balance := func(name string, enabled bool) {
+		client.Create(factories.PeriodicEntry, func(periodic *models.PeriodicEntry) { periodic.Name, periodic.Enabled = name, enabled })
+	}
+	provision := func(name string, enabled bool) {
+		periodic := client.Create(factories.PeriodicEntry, func(periodic *models.PeriodicEntry) {
+			periodic.Name, periodic.Amount, periodic.Enabled = name, nil, enabled
+		})
+		if err := model.Attach(client.Context(), &periodic, "budgets", budget.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	balance("Loyer", true)
+	balance("Taux 100%", true)
+	balance("Épargne_vacances", true)
+	provision("Épargne vacances", true)
+	provision("Charges", true)
+	balance("Ancien loyer", false)
+	provision("Anciennes charges", false)
+	// Neither type, as pyxis's repository: the rules refuse an amount with budgets, only older data holds one.
+	both := client.Create(factories.PeriodicEntry, func(periodic *models.PeriodicEntry) { periodic.Name = "Incohérente" })
+	if err := model.Attach(client.Context(), &both, "budgets", budget.ID); err != nil {
+		t.Fatal(err)
+	}
+	active := []string{"Charges", "Épargne vacances", "Épargne_vacances", "Incohérente", "Loyer", "Taux 100%"}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", active},
+		{"?enabled=no", []string{"Ancien loyer", "Anciennes charges"}},
+		{"?enabled=all", []string{"Ancien loyer", "Anciennes charges", "Charges", "Épargne vacances", "Épargne_vacances", "Incohérente", "Loyer", "Taux 100%"}},
+		{"?enabled=all&name=LOYER", []string{"Ancien loyer", "Loyer"}},
+		{"?name=100%25", []string{"Taux 100%"}},
+		{"?name=e_v", []string{"Épargne_vacances"}},
+		{"?type=spent", []string{"Épargne_vacances", "Loyer", "Taux 100%"}},
+		{"?type=forecast", []string{"Charges", "Épargne vacances"}},
+		{"?enabled=all&type=forecast&name=charges", []string{"Anciennes charges", "Charges"}},
+		{"?enabled=maybe&name=&type=", active},
+		{"?name=Assurance", nil},
+	} {
+		client.Get("/periodic-entries"+search.query).AssertOK().
+			AssertViewWhere("PeriodicEntries", func(periodicEntries []models.PeriodicEntry) bool {
+				var names []string
+				for _, periodic := range periodicEntries {
+					names = append(names, periodic.Name)
+				}
+				if !slices.Equal(names, search.want) {
+					t.Errorf("/periodic-entries%s listed %q, want %q", search.query, names, search.want)
+				}
+				return true
+			})
+	}
+}
+
+func TestThePeriodicEntriesSearchFormShowsTheSearchOfThePage(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/periodic-entries").AssertOK().
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#toggle" data-menu-action data-search-form-target="action" type="button">`).
+		AssertSee(`<form method="GET" action="http://example.com/periodic-entries" hx-get="http://example.com/periodic-entries" hx-target="#periodic-entries" hx-swap="outerHTML" hx-push-url="true"`).
+		AssertSeeInOrder("Active", "Tout", "Oui", "Non", "Nom", "Type", "Tout", "Provision", "Dépense", "Retour", "Chercher").
+		AssertSee(`<input type="radio" id="enabled_yes" name="enabled" value="yes" checked`).
+		AssertSee(`<input type="radio" id="type_" name="type" value="" checked`)
+
+	client.Get("/periodic-entries?enabled=no&name=loy&type=spent").AssertOK().
+		AssertSee(`<input type="radio" id="enabled_no" name="enabled" value="no" checked`).
+		AssertDontSee(`value="yes" checked`).
+		AssertSee(`<input type="text" id="name" name="name" value="loy"`).
+		AssertSee(`<input type="radio" id="type_spent" name="type" value="spent" checked`).
+		AssertDontSee(`value="" checked`)
+}
+
+func TestAnHtmxSearchOfPeriodicEntriesAnswersTheListAlone(t *testing.T) {
+	client := tests.New(t)
+	client.Create(factories.PeriodicEntry, func(periodic *models.PeriodicEntry) { periodic.Name = "Loyer" })
+
+	client.WithHeader("HX-Request", "true").Get("/periodic-entries?name=loy").AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(`<ul id="periodic-entries"`).
+		AssertSee("Loyer").
+		AssertDontSee("<html").
+		AssertDontSee(`data-search-form-target="panel"`)
+
+	client.Get("/periodic-entries").AssertHeader("Vary", "HX-Request").AssertSee("<html")
 }
