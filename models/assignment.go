@@ -13,4 +13,5 @@ type Assignment struct {
 	UpdatedAt time.Time `json:"updated_at"`
 
 	Account *Account `json:"account,omitzero" model:"belongs_to"`
+	Entries []Entry  `json:"entries,omitzero" model:"has_many"`
 }

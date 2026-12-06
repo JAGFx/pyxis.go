@@ -15,6 +15,9 @@ type Budget struct {
 	ReadOnly  bool      `json:"read_only"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	Entries         []Entry         `json:"entries,omitzero" model:"has_many"`
+	PeriodicEntries []PeriodicEntry `json:"periodic_entries,omitzero" model:"belongs_to_many"`
 }
 
 // HistoryBudget is a budget's yearly snapshot, taken on 1 January for the year before.

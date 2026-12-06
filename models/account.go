@@ -10,5 +10,6 @@ type Account struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 
+	Entries     []Entry      `json:"entries,omitzero" model:"has_many"`
 	Assignments []Assignment `json:"assignments,omitzero" model:"has_many"`
 }

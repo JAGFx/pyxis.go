@@ -1,0 +1,49 @@
+package models
+
+import (
+	"encoding/json"
+	"time"
+
+	"go.laravel.com/db"
+)
+
+// Entry is a signed movement on an account, in cents: a provision with a budget, a spending without.
+// Its created_at is its business date.
+type Entry struct {
+	ID           int64               `json:"id"`
+	AccountID    int64               `json:"account_id"`
+	BudgetID     *int64              `json:"budget_id"`
+	AssignmentID *int64              `json:"assignment_id"`
+	Name         string              `json:"name"`
+	Amount       int64               `json:"amount"`
+	Flags        db.JSON[EntryFlags] `json:"flags"`
+	CreatedAt    time.Time           `json:"created_at"`
+	UpdatedAt    time.Time           `json:"updated_at"`
+
+	Account    *Account    `json:"account,omitzero" model:"belongs_to"`
+	Budget     *Budget     `json:"budget,omitzero" model:"belongs_to"`
+	Assignment *Assignment `json:"assignment,omitzero" model:"belongs_to"`
+}
+
+// EntryFlag marks an entry made by the application.
+type EntryFlag string
+
+const (
+	FlagBalance       EntryFlag = "balance"
+	FlagTransfer      EntryFlag = "transfert"
+	FlagPeriodicEntry EntryFlag = "periodic_entry"
+	FlagHidden        EntryFlag = "hidden"
+)
+
+// EntryFlags are an entry's flags, stored as a JSON array.
+type EntryFlags []EntryFlag
+
+// MarshalJSON writes no flag as [], not null: pyxis finds the entries without flag with JSON_LENGTH(flags) = 0,
+// and MySQL counts a JSON null as one value.
+func (f EntryFlags) MarshalJSON() ([]byte, error) {
+	if f == nil {
+		return []byte("[]"), nil
+	}
+
+	return json.Marshal([]EntryFlag(f))
+}

@@ -3,6 +3,7 @@ package feature_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
@@ -111,4 +112,118 @@ func TestRemovingAnAccountRemovesItsAssignments(t *testing.T) {
 	}
 
 	client.AssertDatabaseCount("assignments", 0)
+}
+
+func TestAnEntryWithoutFlagStoresAnEmptyList(t *testing.T) {
+	client := tests.New(t)
+	created := client.Create(factories.Entry)
+
+	unflagged, err := db.Table("entries").WhereJSONLength("flags", "=", 0).Count(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := model.Find[models.Entry](client.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if unflagged != 1 || len(entry.Flags.V) != 0 {
+		t.Errorf("got %d entries of no flag and flags %v, want the entry stored with []", unflagged, entry.Flags.V)
+	}
+}
+
+func TestEntriesAreFoundByTheirFlags(t *testing.T) {
+	client := tests.New(t)
+	ctx := client.Context()
+	account := client.Create(factories.Account)
+	entries := factories.Entry.For("account", account)
+	spending := client.Create(entries)
+	client.Create(entries, func(entry *models.Entry) { entry.Flags.V = models.EntryFlags{models.FlagBalance} })
+	transfer := client.Create(entries, func(entry *models.Entry) {
+		entry.Flags.V = models.EntryFlags{models.FlagTransfer, models.FlagHidden}
+	})
+
+	hidden, err := model.Query[models.Entry]().WhereJSONContains("flags", models.FlagHidden).Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unflagged, err := model.Query[models.Entry]().WhereJSONLength("flags", "=", 0).Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(hidden) != 1 || hidden[0].ID != transfer.ID ||
+		!slices.Equal(hidden[0].Flags.V, models.EntryFlags{models.FlagTransfer, models.FlagHidden}) {
+		t.Errorf("got %+v, want the transfer, flagged transfert and hidden", hidden)
+	}
+	if len(unflagged) != 1 || unflagged[0].ID != spending.ID {
+		t.Errorf("got %+v, want the spending alone", unflagged)
+	}
+}
+
+func TestAnEntryIsReadBackWithItsAccountBudgetAndAssignment(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	created := client.Create(factories.Entry.For("budget", factories.Budget).For("assignment", factories.Assignment).Recycle(account),
+		func(entry *models.Entry) { entry.Amount = 4200 })
+
+	entry, err := model.Find[models.Entry](client.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Load(client.Context(), &entry, "account", "budget", "assignment"); err != nil {
+		t.Fatal(err)
+	}
+
+	if entry.Amount != 4200 || entry.Account == nil || entry.Account.ID != account.ID ||
+		entry.Budget == nil || entry.Budget.ID != *created.BudgetID ||
+		entry.Assignment == nil || entry.Assignment.AccountID != account.ID {
+		t.Errorf("got %+v, want 42 euros on the account, with its budget and an assignment of the account", entry)
+	}
+}
+
+func TestAPeriodicEntryIsReadBackWithItsBudgets(t *testing.T) {
+	client := tests.New(t)
+	created := client.Create(factories.PeriodicEntry.Has("budgets", 2, factories.Budget), func(periodic *models.PeriodicEntry) {
+		periodic.Amount, periodic.Enabled, periodic.DisableWhenTargetReached = nil, false, true
+	})
+
+	periodic, err := model.Find[models.PeriodicEntry](client.Context(), created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Load(client.Context(), &periodic, "budgets"); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(periodic.Budgets) != 2 || periodic.Amount != nil || periodic.Enabled || !periodic.DisableWhenTargetReached ||
+		periodic.LastExecutionDate != nil || !periodic.ExecutionDate.Equal(created.ExecutionDate.Truncate(time.Microsecond)) {
+		t.Errorf("got %+v, want a disabled split over 2 budgets, stopping at the target, never applied", periodic)
+	}
+}
+
+func TestRemovingAPeriodicEntryRemovesItsBudgetLinks(t *testing.T) {
+	client := tests.New(t)
+	periodic := client.Create(factories.PeriodicEntry.Has("budgets", 2, factories.Budget))
+
+	if err := model.Delete(client.Context(), &periodic); err != nil {
+		t.Fatal(err)
+	}
+
+	client.AssertDatabaseCount("budget_periodic_entry", 0)
+	client.AssertDatabaseCount("budgets", 2)
+}
+
+func TestRemovingAnAssignmentUnlinksItsEntriesAndPeriodicEntries(t *testing.T) {
+	client := tests.New(t)
+	assignment := client.Create(factories.Assignment)
+	entry := client.Create(factories.Entry.For("assignment", assignment).Recycle(*assignment.Account))
+	periodic := client.Create(factories.PeriodicEntry.For("assignment", assignment).Recycle(*assignment.Account))
+
+	if err := model.Delete(client.Context(), &assignment); err != nil {
+		t.Fatal(err)
+	}
+
+	client.AssertDatabaseHas("entries", db.Values{"id": entry.ID, "assignment_id": nil})
+	client.AssertDatabaseHas("periodic_entries", db.Values{"id": periodic.ID, "assignment_id": nil})
 }
