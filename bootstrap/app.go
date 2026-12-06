@@ -8,6 +8,7 @@ import (
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/mysql"
+	"go.laravel.com/head"
 
 	"app/actions"
 	"app/commands"
@@ -35,8 +36,11 @@ func Options() laravel.Options {
 			m.Proxies = config.ReadEnv(cfg.App.BasePath).List("TRUSTED_PROXIES")
 		},
 		Views: resources.Views,
+		Head: head.Config{
+			Errors: func(status int) head.Head { return head.Head{Title: resources.ErrorTitle(status)} },
+		},
 		ViewFuncs: func(context.Context) template.FuncMap {
-			return template.FuncMap{"icon": resources.Icon}
+			return template.FuncMap{"icon": resources.Icon, "errorTitle": resources.ErrorTitle}
 		},
 
 		Drivers:    []db.Driver{mysql.Driver},

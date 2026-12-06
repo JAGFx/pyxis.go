@@ -1,0 +1,5 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{template "components.error" (dict "Title" (errorTitle .Status) "Message" "La demande n'a pas pu aboutir.")}}
+{{end}}

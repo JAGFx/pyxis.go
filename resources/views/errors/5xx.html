@@ -1,0 +1,5 @@
+{{template "layout" .}}
+
+{{define "content"}}
+{{template "components.error" (dict "Title" (errorTitle .Status) "Message" "Une erreur est survenue. Réessayez dans un instant.")}}
+{{end}}

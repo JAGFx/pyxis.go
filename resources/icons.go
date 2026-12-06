@@ -21,6 +21,7 @@ var icons = map[string]string{
 	"back":           "fa-solid fa-arrow-left-long",
 	"remove":         "fa-solid fa-trash-can",
 	"see_balance":    "fa-solid fa-scale-balanced",
+	"error":          "fa-solid fa-triangle-exclamation",
 }
 
 // Icon returns the classes of the icon named in a view, as {{icon "budget"}}; an unknown name fails the render.
