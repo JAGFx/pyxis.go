@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs a command in the app container: the running one if any, otherwise a new one.
+set -e
+cd "$(dirname "$0")/.."
+
+HOST_UID="${HOST_UID:-$(id -u)}"
+HOST_GID="${HOST_GID:-$(id -g)}"
+export HOST_UID HOST_GID
+
+tty=""
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+    tty="-T"
+fi
+
+if [ -n "$(docker compose ps -q --status running app)" ]; then
+    exec docker compose exec $tty app "$@"
+fi
+exec docker compose run --rm $tty app "$@"

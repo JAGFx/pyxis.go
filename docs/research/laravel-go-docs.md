@@ -1,5 +1,7 @@
 # Laravel for Go: notes from the docs (read 2026-12-06)
 
+Since step 1.1 the reference is the version-matched copy bundled in the module (`go.laravel.com@v0.2.0/docs`, path printed by `bin/in-app .agents/skills/writing-laravel-go-apps/scripts/docs-path.sh`); these notes only helped the framing.
+
 Source: https://laravel.com/go/docs/ (version selector « 0.x Main »). Facts read in the docs, condensed for the pyxis rewrite; check the page again before relying on a detail. The framework postdates the assistant's knowledge: these notes, and the `AGENTS.md`, `CLAUDE.md` and `.agents/skills/` that `laravel new` generates, are the reference.
 
 Pages read: installation, structure, configuration, lifecycle, context, development, routing, middleware, session, errors, logging, validation, database, models, migrations, seeding, factories, views, templates, vite, inertia, console, scheduling, queues (tail unread), events, testing, packages, deployment.

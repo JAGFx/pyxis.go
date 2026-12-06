@@ -1,8 +1,8 @@
 # Pyxis en Laravel Go (R&D, no ticket)
 
-Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: none (no repository for now; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
+Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** Framing done, MySQL chosen (§7). Step 1.1 opened: brainstorm proposed, to validate. Blocked: Q14 (production database engine and version), Q15 (local git), both for 1.1.
+> **Status (2026-12-06):** 1.1a–1.1c done: the skeleton runs on MySQL 8.2 in Docker (`make init`). Next: 1.1d (README, CLAUDE.md). Blocked: nothing.
 
 ## Plan
 
@@ -10,9 +10,9 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 |-----|------|------------|--------|-------------|
 | 1   | **Socle** | | | |
 | 1.1 | L'appli Laravel Go tourne en local, dans Docker | — | Validated | |
-| 1.1a | Une image de dev contient Go, Node et l'outil `laravel` | — | To do | |
-| 1.1b | Le squelette Laravel Go est généré tel quel | 1.1a | To do | |
-| 1.1c | L'appli tourne sur MySQL avec docker compose | 1.1b | To do | |
+| 1.1a | Une image de dev contient Go, Node et l'outil `laravel` | — | Done | |
+| 1.1b | Le squelette Laravel Go est généré tel quel | 1.1a | Done | |
+| 1.1c | L'appli tourne sur MySQL avec docker compose | 1.1b | Done | |
 | 1.1d | Le README et le CLAUDE.md disent comment démarrer | 1.1c | To do | |
 | 1.2 | Une image de production autosuffisante se construit | 1.1 | To do | |
 | 1.3 | Chaque changement est vérifié par la CI | 1.2 | To do | GitHub repository (the user), to run on GitHub |
@@ -234,12 +234,13 @@ A developer starts the Laravel for Go app (the generated skeleton, no pyxis feat
 - docker compose: `app` (target `dev`, sources mounted, `laravel dev`, `SERVER_HOST=0.0.0.0`, ports 8000 and 5173, Go caches in volumes) and `db` (`mysql:8.2`, volume, health check awaited by `app`). Containers run with the host UID and GID.
 - `bin/laravel`, `bin/go`, `bin/npm` relay into the container; a Makefile with `init`, `up`, `down`, `logs`, `migrate`, `test`, `lint`, `shell`.
 - `AGENTS.md` and the skills stay as generated; `CLAUDE.md` gets the project lines (the `bin/` wrappers, the journal).
-- Versions: Laravel for Go in `go.mod`, the Go image at 1.27.x, Node through `.nvmrc`; the CLI version recorded here if it cannot be pinned.
+- Versions: `go.laravel.com` v0.2.0 in `go.mod`, Go 1.27.4, Node 26 (`.nvmrc`). The CLI is pinned without running the installer: the v0.5.1 release archive is downloaded and checked against the sha256 that `https://laravel.com/install.sh` embeds (2026-12-06).
 - The `actions/` convention of the generated skill is read at generation; a change to §7 *Laravel layout with a CQS domain layer* is proposed before 1.5 if it fits.
+- On the way (2026-12-06): Vite listens on `0.0.0.0` with `hmr.host: 'localhost'` (`vite.config.ts`) so the browser reaches it from the host; the database is published on host port 3307 (`DB_PORT`) to live beside pyxis's 3306; `make init` runs `key:generate` (when `.env` is missing) and `migrate` before starting the app, so the queue worker never polls a missing `jobs` table.
 
 **To settle**
 
-- Whether `laravel dev` rebuilds Go on change; Vite's hot reload from a container.
+—
 
 ## 7. Decisions
 
@@ -371,6 +372,8 @@ A local git repository from step 1.1, no remote until the GitHub repository exis
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.1: Feature: the skeleton's tests green on MySQL 8.2 (`bin/go test ./...`, test copy `pyxis_test_1` created). Checks (2026-12-06): `make init` from scratch (no `.env`, fresh volumes) in about a minute, then `/up` and `/` answer 200, Vite serves on 5173, a saved `.go` file rebuilds and restarts the server and the worker (air; a bare `touch` does not), no error in the logs; `make lint` green.
+
 ## 9. Deployment
 
 ### Before
@@ -402,6 +405,10 @@ Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests re
 - No documented way to create an app without Inertia and React, nor to remove them.
 - No Dockerfile, CI example nor linter configuration.
 - `schedule:work` documented for local use only; production is a cron on `schedule:run`.
+- The full version-matched docs ship in the module (`go.laravel.com@v0.2.0/docs`, 70 guides), found through the generated skill's `docs-path.sh`: the reference from now on, rather than the website.
+- `laravel new --go` has no option at all (the PHP flavor has starter kits, database, no-node…).
+- The skeleton's dev scripts make air warn « build.bin is deprecated »; `npm ci` warns that two packages of the welcome page (`@vgpu/adapter-node`, `webgpu`) have install scripts not allowed. Both left as generated; the welcome page leaves in 1.6.
+- The generated `LICENSE.md` is Laravel's (Copyright Laravel Holdings), pyxis is MIT by its author: to align when the GitHub repository is created.
 
 ### Pyxis findings (not fixed)
 
