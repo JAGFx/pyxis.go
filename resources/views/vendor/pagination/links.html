@@ -1,0 +1,2 @@
+{{- /* pyxis's pagination bar (shared/_pagination.html.twig): nothing on a single page. */ -}}
+{{with pageLinks .}}<nav role="navigation" aria-label="Pagination"><ul class="flex items-center rounded-3xl bg-white/10 backdrop-blur-md border border-white/20">{{range .}}{{template "pagination::link" .}}{{end}}</ul></nav>{{end}}

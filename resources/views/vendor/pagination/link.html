@@ -1,0 +1,12 @@
+{{- /* A link of pyxis's pagination bar: arrows for the previous and next pages, the current page in the gradient. */ -}}
+{{- $arrow := "" -}}
+{{- if eq .Rel "prev"}}{{$arrow = "left"}}{{else if eq .Rel "next"}}{{$arrow = "right"}}{{end -}}
+<li>
+{{- if .Active -}}
+<span aria-current="page" class="flex items-center justify-center px-3 py-2 bg-gradient-primary text-white font-medium rounded">{{.Label}}</span>
+{{- else if not .URL -}}
+<span aria-disabled="true" class="flex items-center justify-center px-3 py-2 text-muted {{if $arrow}}cursor-not-allowed{{else}}cursor-default{{end}}">{{if $arrow}}<i class="fa-solid fa-arrow-{{$arrow}}"></i>{{else}}…{{end}}</span>
+{{- else -}}
+<a href="{{.URL}}"{{with .Rel}} rel="{{.}}"{{end}} class="flex items-center justify-center px-3 py-2 text-white hover:text-primary hover:bg-blue-50 transition-colors duration-200">{{if $arrow}}<i class="fa-solid fa-arrow-{{$arrow}}"></i>{{else}}{{.Label}}{{end}}</a>
+{{- end -}}
+</li>

@@ -25,6 +25,11 @@ type Entry struct {
 	Assignment *Assignment `json:"assignment,omitzero" model:"belongs_to"`
 }
 
+// IsForecast reports whether the entry is a provision: one with a budget.
+func (e Entry) IsForecast() bool {
+	return e.BudgetID != nil
+}
+
 // EntryFlag marks an entry made by the application.
 type EntryFlag string
 

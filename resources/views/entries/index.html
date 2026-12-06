@@ -1,0 +1,58 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Entrées"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "entry" "Label" "Entrées")}}
+
+{{template "list" .}}
+{{end}}
+
+{{define "list"}}
+<div id="entries">
+    <ul class="space-y-2 flex flex-col">
+        {{range .Entries.Items}}
+            {{template "item" .}}
+        {{else}}
+            <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+        {{end}}
+    </ul>
+
+    <div class="mt-4 flex justify-center items-center" hx-boost="true" hx-target="#entries" hx-swap="outerHTML">
+        {{template "pagination::links" .Entries}}
+    </div>
+</div>
+{{end}}
+
+{{define "item"}}
+<li id="entry-{{.ID}}">
+    {{template "card" .}}
+</li>
+{{end}}
+
+{{define "card"}}
+{{template "components.list-item" (dict "Content" (render "entry" .) "Detail" (render "detail" .))}}
+{{end}}
+
+{{define "entry"}}
+<div class="flex justify-between items-start">
+    <span>{{.Name}}</span>
+    {{template "components.tooltip" (dict "ID" (printf "entry-%d-date-tooltip" .ID) "Title" "Date de valeur" "Placement" "left" "Attrs" (dict "class" "flex-none") "Content" (render "date" .))}}
+</div>
+{{end}}
+
+{{define "date"}}<small class="text-muted">{{dateTime .CreatedAt}}</small>{{end}}
+
+{{define "detail"}}
+<div class="flex justify-start items-center space-x-2">
+    {{template "components.amount" (dict "Amount" .Amount)}}
+</div>
+<div class="space-x-2">
+    {{- if .IsForecast}}
+    {{template "components.entity-value-item" (dict "ID" (printf "entry-%d-type-tooltip" .ID) "Icon" "forecast" "Label" .Budget.Name "Color" "secondary" "Content" "Provision")}}
+    {{- else}}
+    {{template "components.entity-value-item" (dict "ID" (printf "entry-%d-type-tooltip" .ID) "Icon" "spent" "Label" "Type" "Color" "primary" "Content" "Balance")}}
+    {{- end}}
+    {{template "components.entity-value-item" (dict "ID" (printf "entry-%d-account-tooltip" .ID) "Icon" "account" "Label" "Compte" "Content" .Account.Name)}}
+</div>
+{{end}}

@@ -1,7 +1,8 @@
-{{- /* pyxis's List:EntityValueItem: a value with its icon, its label in a tooltip on top. */ -}}
+{{- /* pyxis's List:EntityValueItem: a value with its icon, muted or in a Color (primary, secondary), its label in a tooltip on top. */ -}}
 {{template "components.tooltip" (dict "ID" .ID "Title" .Label "Placement" "top" "Attrs" (dict "class" "inline-flex") "Content" (render "components.entity-value-item.value" .))}}
 {{- define "components.entity-value-item.value"}}
-<small class="space-x-1 inline-flex items-center text-muted">
+{{- $color := index (dict "primary" "text-primary" "secondary" "text-secondary") (or .Color "") | default "text-muted"}}
+<small class="space-x-1 inline-flex items-center {{$color}}">
     <i class="{{icon .Icon}}"></i>
     <span class="leading-3.5">{{.Content}}</span>
 </small>

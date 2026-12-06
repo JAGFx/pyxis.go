@@ -14,6 +14,7 @@ import (
 	"app/handlers/budgets"
 	"app/handlers/disabledaccounts"
 	"app/handlers/disabledbudgets"
+	"app/handlers/entries"
 	"app/handlers/home"
 )
 
@@ -49,6 +50,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Edit:    assignments.Edit,
 		Update:  assignments.Update,
 		Destroy: assignments.Destroy,
+	})
+
+	route.Resource("entries", routing.Resource{
+		Index: entries.Index,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {
