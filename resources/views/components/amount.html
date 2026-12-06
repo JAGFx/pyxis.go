@@ -1,0 +1,2 @@
+{{- $signed := false}}{{if .Signed}}{{$signed = true}}{{end -}}
+<span class="{{if .Muted}}text-muted{{else if lt .Amount 0}}text-secondary{{else}}text-success{{end}}">{{currency .Amount $signed}}</span>

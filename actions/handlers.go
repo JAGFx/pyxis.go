@@ -11,4 +11,5 @@ var Handlers = []cqs.Handler{
 	cqs.HandleCommand(createOrUpdateAccount),
 	cqs.HandleCommand(disableAccount),
 	cqs.HandleCommand(enableAccount),
+	cqs.HandleQuery(findBudgets),
 }

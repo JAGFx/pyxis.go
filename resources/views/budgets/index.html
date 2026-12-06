@@ -1,0 +1,32 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Budgets"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "budget" "Label" "Budgets")}}
+
+{{template "list" .}}
+{{end}}
+
+{{define "list"}}
+<ul id="budgets" class="space-y-2 flex flex-col">
+    {{range .Budgets}}
+        {{template "item" .}}
+    {{else}}
+        <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+    {{end}}
+</ul>
+{{end}}
+
+{{define "item"}}
+<li id="budget-{{.ID}}">
+    {{template "components.list-item" (dict "Content" (render "budget" .))}}
+</li>
+{{end}}
+
+{{define "budget"}}
+<div class="flex justify-between items-center">
+    <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
+    {{template "components.amount" (dict "Amount" .Amount "Muted" (not .Enabled))}}
+</div>
+{{end}}
