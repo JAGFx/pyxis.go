@@ -9,7 +9,9 @@ import (
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 
+	"app/actions"
 	"app/commands"
+	"app/cqs"
 	"app/database/migrations"
 	"app/database/schema"
 	"app/database/seeders"
@@ -53,6 +55,7 @@ func Options() laravel.Options {
 		Jobs:      jobs.All,
 
 		Services: laravel.BuildServices(services.New),
+		Packages: []laravel.Package{cqs.New(actions.Handlers...)},
 	}
 }
 

@@ -2,7 +2,7 @@
 
 Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go, following its docs as closely as possible while keeping pyxis's CQS logic. Branch: `rewrite/laravel-go` (local repository, no remote; a new GitHub repository later, §7 *New GitHub repository, later*). Links: source `~/Work/Dev/bugr2` (JAGFx/pyxis, `master` at `74014e3`, 2026-10-25); Laravel for Go docs https://laravel.com/go/docs/installation; [docs notes](../../research/laravel-go-docs.md).
 
-> **Status (2026-12-06):** 1.3b done: `.github/workflows/ci.yaml` runs the same targets, green under `act`. Next: 1.4, 1.5 or 1.6 (1.3c, the first run on GitHub, waits for the repository). Blocked: 1.3c, 5.1 (GitHub repository).
+> **Status (2026-12-06):** 1.5a done: `cqs.Dispatch` and `cqs.Ask` route typed messages to their handlers. Next: 1.5b (validation, transaction, logs). Blocked: 1.3c, 5.1 (GitHub repository).
 
 ## Plan
 
@@ -23,7 +23,9 @@ Rewrite the pyxis savings app (Symfony 7.4, `master`) in Go with Laravel for Go,
 | 1.3b | La CI GitHub rejoue ces vérifications à chaque push | 1.3a | Done | |
 | 1.3c | La CI passe sur GitHub | 1.3b | To do | GitHub repository (the user) |
 | 1.4 | Le modèle de données de pyxis existe en base | 1.1 | To do | |
-| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | To do | |
+| 1.5 | Chaque commande et requête passe par le bus (validation, transaction, journalisation) | 1.1 | Validated | |
+| 1.5a | Une commande et une requête vont jusqu'à leur traitement par le bus | — | Done | |
+| 1.5b | Le bus valide, ouvre une transaction pour les commandes et journalise | 1.5a | To do | |
 | 1.6 | Les pages s'affichent comme dans pyxis, en français | 1.1 | To do | |
 | 2   | **Domaines** | | | |
 | 2.1 | Gérer ses comptes | 1.4, 1.5, 1.6 | To do | |
@@ -218,7 +220,7 @@ flowchart LR
 - 1.1: whether `laravel dev` rebuilds Go on change; pinning the CLI version; the `actions/` convention of the generated skill.
 - 1.2: `schedule:work` holds in production (§6 1.2).
 - 1.4: how entry flags are stored (JSON column or link table).
-- 1.5: how a handler reaches the bus from `ctx` without an import cycle.
+- 1.5: how a handler reaches the bus from `ctx` without an import cycle: §7 *The bus, an in-app Laravel package*.
 
 ## 6. Steps
 
@@ -310,6 +312,32 @@ Every push is checked as pyxis's is: lint, tests on MySQL, and the production im
 **To settle**
 
 —
+
+### 1.5 Chaque commande et requête passe par le bus (validation, transaction, journalisation)
+
+Every business operation of pyxis, writing (command) or reading (query), goes through one bus that validates it, wraps commands in a transaction and logs it, as pyxis's Messenger buses do; the domains (2.x) and operations (3.x) are written on it. Follows 1.1; with 1.4 and 1.6, unblocks 2.1.
+
+**Spec**
+
+- « Mais en conservant la logique CQS du projet lui même. » (R3)
+- « le plus possible. La totalité serait le best » (Q2)
+- Decisions it applies: §7 *Full CQS bus kept*, *Typed bus on Laravel for Go primitives*, *Commands carry ids, explicit writes, no repositories*, *Laravel layout with a CQS domain layer*; §5 *Settled in their step* (how a handler reaches the bus from `ctx`).
+
+**Decided**
+
+- Reaching the bus: §7 *The bus, an in-app Laravel package*. `cqs.New(actions.Handlers...)` in `Options.Packages`; `cqs.Dispatch(ctx, command) error` and `cqs.Ask(ctx, query) (R, error)` find it with `laravel.ServicesOf[*cqs.Bus](ctx)`.
+- Messages: a command is a plain struct and returns only an error, as pyxis's; a query embeds `cqs.Returns[R]`, so `cqs.Ask` returns `R`, checked at compile time. Handlers are unexported functions of `actions` (`func(ctx, Command) error`, `func(ctx, Query) (R, error)`), listed in `actions.Handlers` with `cqs.HandleCommand` and `cqs.HandleQuery`: reachable only through the bus.
+- Middlewares, in pyxis's order: validation, transaction (commands), logging, then the handler. Validation: `validation.Validate(ctx, &message)` on the message's `Rules()`, business rules reading the database as custom rules (`rules/` when reused); failures returned as `&web.InputError{Fields: …}`, which `web.Fail` renders as a failed form (back with errors and input, or 422); a nested command is validated inside its caller's transaction. Transaction: `db.Transaction` around each command, a nested one in a savepoint; none for queries.
+- Logs (slog with `ctx`, so `request_id` or the task and command tags give the correlation): « Started » and « Completed » with `duration_ms` at info, « Failed » at error with the error, « Skipped » at info with the reason for an expected failure (`cqs.Skip(err)`, pyxis's `ExpectedFailureInterface`) and for an error carrying a 4xx status (404, 403: Laravel's expected outcomes; pyxis logged them « Failed »); still returned to the caller. Validation failures are not logged by the bus, as in pyxis.
+- Errors pass through unwrapped: `db.NotFoundError` answers 404, a business refusal (pyxis's voters) returns `web.Errorf(http.StatusForbidden, …)`; an HTTP handler returns `web.Fail(err)`.
+- Checks: a message type registered twice stops the app at start; a message without a handler, or a query sent to `Dispatch`, returns an error naming its type.
+- Tests: Go tests of `cqs/` with test messages, on a test app (`tests.New`'s database, the test bus in place of the app's): routing, typed result, validation, rollback, savepoint, queries outside a transaction, log lines, the checks.
+- `CLAUDE.md`: business operations go through the bus.
+- On the way (2026-12-06), 1.5a: the handler map is built in `Register` (Laravel may call it more than once, so it is assigned, not appended to); `cqs.Ask(ctx, query Query[R])` lets Go infer `R` from the query's embedded `Returns[R]`, no type argument to write; `actions.Handlers` starts empty. The tests build their application as the docs' package tests do (`laravel.Options` with the MySQL driver, the app's migrations and a bus of test handlers, `RefreshDatabase`), the duplicate checked with `laravel.New`.
+
+**To settle**
+
+- In 2.1, with the first form: `r.Validate` binds and validates at once, so a command bound with it would be validated twice (handler, bus), as pyxis's Default group already is; a separate form struct, or the double validation accepted.
 
 ## 7. Decisions
 
@@ -422,6 +450,11 @@ Lint (`gofmt`, `go vet`, `golangci-lint`, stylelint), tests (`go test -race`, th
 Then (2026-12-06, step 1.3): no stylelint, the skeleton's `npm run check` (`vp check`) and `npm run types:check` instead; golangci-lint includes `gofmt` and `go vet`; the production image is also started against MySQL (smoke test). (the user)
 Not kept: a CI image built first and every job run inside it, as pyxis: slower, only for exact parity with dev.
 
+### The bus, an in-app Laravel package (2026-12-06)
+
+`cqs/` implements `laravel.Package`: `cqs.New(handlers...)` registers the bus as the package's service (`app.Services`), listed in `Options.Packages`; `cqs.Dispatch` and `cqs.Ask` find it from any `ctx` (request, command, scheduled task) with `laravel.ServicesOf`, the documented way for a package's services. `cqs` imports only the framework, `actions` imports `cqs`, `bootstrap` assembles them: no import cycle. (step 1.5, the user)
+Not kept: a package-level registry (global state, raced by parallel tests); a field of `services.Services` (an import cycle as soon as an action reads a service).
+
 ### Laravel for Go pinned, generated agent files kept (2026-12-06)
 
 `go.laravel.com` pinned in `go.mod`, upgraded on purpose with the generated `upgrading-laravel-go` skill. `AGENTS.md`, `CLAUDE.md` and `.agents/skills/` kept as generated. (E11, no objection from the user)
@@ -448,6 +481,7 @@ Not kept: a TLS server in the image, as FrankenPHP could: outside the docs, whic
 
 Non-regression: pyxis's tests rewritten in Go, step by step (§7 *Pyxis tests rewritten in Go*). Unit tests (entities, rules, value objects) next to the code, without database. Integration tests (handlers, queries, pages) with Laravel for Go's test client: `tests.New(t)`, a database copy per package, a transaction rolled back after each test. Foundry factories become `database/factories`, Alice fixtures become seeders (4.1).
 
+- 1.5a: Unit (`cqs/cqs_test.go`, on a test app): a command reaches its handler; a query returns its handler's answer, typed; a handler dispatches another command through the bus from its `ctx`; a query sent to `Dispatch` and a message without handler fail with an error naming the type; two handlers for one type stop the app. Compile-time checks (2026-12-06, a throwaway file): assigning `Ask`'s result to the wrong type, and sending a command to `Ask`, do not compile.
 - 1.3b: Checks (2026-12-06): actionlint clean, and catches a wrong step reference (`steps.version`); `vp check` covers `.github` (a double-quoted value flagged). The workflow replayed with `act` 0.2.99 (release checked against its checksums) from a throwaway Alpine container on the host's Docker, runner image `catthehacker/ubuntu:act-24.04`: the three jobs green in 194 s (golangci-lint 0 issues, `vp check`, `tsc`, actionlint; the tests on the MySQL service; the image built then « Smoke test passed »), no container left. On the way, two failures specific to `act`, described in §10.
 - 1.3a: Checks (2026-12-06): `make ci` green in about 30 s with the image cached (golangci-lint 0 issues, `vp check` and `tsc` green, tests with `-race`, image, smoke test). Deliberate failures, each reverted: imports badly grouped (goimports) and a badly formatted line (gofmt) fail `make lint`; a failing test fails `make test`; a double-quoted YAML value fails `make lint` (`vp check`); a wrong npm script fails `make image`; an entrypoint exiting before the server fails `make smoke` (« the app stopped », with the logs); no container nor network left by the smoke test.
 - 1.2c: Feature: the skeleton's tests still green with `TRUSTED_PROXIES` read at start; `make lint` green. Checks (2026-12-06) with `docker/compose.prod.yaml` on the rebuilt image: database, then app (dump, 3 migrations, healthy), then scheduler; `/` 200 on port 8080; the dump in the named volume, owned by the image's user; `schedule:list` shows `inspire` at the next hour and `schedule:work` ran it at 12:00:00 UTC (14 ms); `docker stop` of the scheduler in 0.2 s, exit 0. Trusted proxies: with `X-Forwarded-Proto: https`, the session cookie is `Secure` only when `TRUSTED_PROXIES` lists the caller (`127.0.0.1`), not when unset; `TRUSTED_PROXIES=not-an-ip` stops the app (« isn't an IP address or network »).
