@@ -44,12 +44,36 @@
 {{end}}
 
 {{define "card"}}
-{{template "components.list-item" (dict "Content" (render "account" .))}}
+{{template "components.list-item" (dict "Content" (render "account" .) "Detail" (render "amount-balance-frame" .))}}
 {{end}}
 
 {{define "account"}}
 <div class="flex justify-between items-center">
     <span{{if not .Enabled}} class="line-through text-muted"{{end}}>{{.Name}}</span>
+    <button type="button" hx-get="{{route "accounts.balance.show" "account" .ID}}" hx-target="#account-{{.ID}}-balance" class="text-muted flex items-center">
+        <small>
+            <span>Voir la répartition</span>
+            <i class="{{icon "see_balance"}}"></i>
+        </small>
+    </button>
+</div>
+{{end}}
+
+{{define "amount-balance-frame"}}
+<div id="account-{{.ID}}-balance" class="space-y-2"></div>
+{{end}}
+
+{{define "amount-balance"}}
+<span>{{template "components.amount" (dict "Amount" .Total)}}</span>
+
+<div class="flex justify-between items-center space-x-2 mt-2">
+    {{template "components.metric-overview-item" (dict "Title" "Dépense" "Icon" "spent" "Value" (currency .Spent false) "Color" "primary")}}
+    {{template "components.metric-overview-item" (dict "Title" "Provision" "Icon" "forecast" "Value" (currency .Forecast false) "Color" "secondary")}}
+    {{- if gt .Assignments 0}}
+    {{template "components.metric-overview-item" (dict "Title" "Affectation" "Icon" "assignment" "Value" (currency .Assignments false))}}
+    {{- else}}
+    <div class="flex-auto w-full">&nbsp;</div>
+    {{- end}}
 </div>
 {{end}}
 

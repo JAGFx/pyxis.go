@@ -1,0 +1,9 @@
+{{- /* pyxis's List:MetricOverviewItem: a figure under its title, in a color. */ -}}
+{{- $color := index (dict "primary" "text-primary" "secondary" "text-secondary" "success" "text-success" "default" "text-white") (or .Color "default") -}}
+<div class="flex flex-col flex-auto w-full">
+    <small class="text-muted">{{.Title}}</small>
+    <span class="{{$color}}">
+        <i class="{{icon .Icon}} text-sm"></i>
+        <small>{{.Value}}</small>
+    </span>
+</div>

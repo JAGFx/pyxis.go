@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/accountbalances"
 	"app/handlers/accounts"
 	"app/handlers/assignments"
 	"app/handlers/budgetcashflows"
@@ -28,6 +29,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 	route.Post("/accounts/{account}/disabled", disabledaccounts.Store).Name("accounts.disabled.store")
 	route.Delete("/accounts/{account}/disabled", disabledaccounts.Destroy).Name("accounts.disabled.destroy")
+	route.Get("/accounts/{account}/balance", accountbalances.Show).Name("accounts.balance.show")
 
 	route.Resource("budgets", routing.Resource{
 		Index:  budgets.Index,

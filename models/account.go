@@ -28,3 +28,17 @@ func (a Account) CanDisable() bool {
 func (a Account) CanEnable() bool {
 	return !a.Enabled
 }
+
+// AmountBalance splits the money of an account, in cents (pyxis's AmountBalance): Spent, its entries without budget,
+// less what its assignments set aside; Forecast, its entries with a budget (the provisions); Assignments, the balances
+// of its assignments.
+type AmountBalance struct {
+	Spent       int64
+	Forecast    int64
+	Assignments int64
+}
+
+// Total is the sum of every entry of the account.
+func (b AmountBalance) Total() int64 {
+	return b.Spent + b.Forecast + b.Assignments
+}

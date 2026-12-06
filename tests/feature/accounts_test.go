@@ -283,3 +283,113 @@ func TestAnHtmxSearchAnswersTheListAlone(t *testing.T) {
 
 	client.Get("/accounts").AssertHeader("Vary", "HX-Request").AssertSee("<html")
 }
+
+func TestEachAccountOffersItsSplit(t *testing.T) {
+	client := tests.New(t)
+	active := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
+	closed := client.Create(factories.Account, func(account *models.Account) { account.Name, account.Enabled = "Compte clos", false })
+
+	client.Get("/accounts?enabled=all").AssertOK().
+		AssertSeeInOrder(
+			"Compte clos",
+			fmt.Sprintf(`<button type="button" hx-get="http://example.com/accounts/%d/balance" hx-target="#account-%d-balance"`, closed.ID, closed.ID),
+			"<span>Voir la répartition</span>",
+			`<i class="fa-solid fa-scale-balanced"></i>`,
+			fmt.Sprintf(`<div id="account-%d-balance" class="space-y-2"></div>`, closed.ID),
+			"Livret A",
+			fmt.Sprintf(`hx-get="http://example.com/accounts/%d/balance"`, active.ID),
+		)
+
+	client.WithHeader("HX-Request", "true").Post(fmt.Sprintf("/accounts/%d/disabled", active.ID), nil).AssertOK().
+		AssertSee(fmt.Sprintf(`hx-get="http://example.com/accounts/%d/balance"`, active.ID)).
+		AssertSee(fmt.Sprintf(`<div id="account-%d-balance" class="space-y-2"></div>`, active.ID))
+}
+
+func TestAnAccountSplitsItsMoneyBetweenSpendingProvisionsAndAssignments(t *testing.T) {
+	client := tests.New(t)
+	budget := client.Create(factories.Budget)
+	account, other := client.Create(factories.Account), client.Create(factories.Account)
+	entry := func(account models.Account, budget *models.Budget, amount int64) {
+		client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+			entry.Amount = amount
+			if budget != nil {
+				entry.BudgetID = &budget.ID
+			}
+		})
+	}
+	assignment := func(account models.Account, amount int64) {
+		client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Amount = amount })
+	}
+	entry(account, nil, 40000)
+	entry(account, &budget, 30000)
+	assignment(account, 10000)
+	entry(other, nil, 20000)
+	entry(other, &budget, 15000)
+	assignment(other, 5000)
+
+	client.WithHeader("HX-Request", "true").Get(fmt.Sprintf("/accounts/%d/balance", account.ID)).AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSeeInOrder(
+			`<span><span class="text-success">700.00 €</span></span>`,
+			`<small class="text-muted">Dépense</small>`,
+			`<span class="text-primary">`, `<i class="fa-solid fa-leaf text-sm"></i>`, "<small>300.00 €</small>",
+			`<small class="text-muted">Provision</small>`,
+			`<span class="text-secondary">`, `<i class="fa-solid fa-shield-halved text-sm"></i>`, "<small>300.00 €</small>",
+			`<small class="text-muted">Affectation</small>`,
+			`<span class="text-white">`, `<i class="fa-solid fa-circle-dollar-to-slot text-sm"></i>`, "<small>100.00 €</small>",
+		).
+		AssertDontSee("&nbsp;").
+		AssertDontSee("<html")
+}
+
+func TestTheSplitCountsTheEntriesLinkedToAnAssignmentInIt(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+	assignment := client.Create(factories.Assignment.For("account", account), func(assignment *models.Assignment) { assignment.Amount = 15000 })
+	for _, amount := range []int64{60000, -5000} {
+		client.Create(factories.Entry.For("account", account), func(entry *models.Entry) {
+			entry.Amount = amount
+			if amount < 0 {
+				entry.AssignmentID = &assignment.ID
+			}
+		})
+	}
+
+	client.WithHeader("HX-Request", "true").Get(fmt.Sprintf("/accounts/%d/balance", account.ID)).AssertOK().
+		AssertSeeInOrder(
+			`<span class="text-success">550.00 €</span>`,
+			"Dépense", "<small>450.00 €</small>",
+			"Provision", "<small>0.00 €</small>",
+			"Affectation", "<small>100.00 €</small>",
+		)
+}
+
+func TestTheSplitShowsTheAssignmentsOnlyAboveZero(t *testing.T) {
+	client := tests.New(t)
+	budget := client.Create(factories.Budget)
+	provisioned, empty, overspent := client.Create(factories.Account), client.Create(factories.Account), client.Create(factories.Account)
+	client.Create(factories.Entry.For("account", provisioned), func(entry *models.Entry) { entry.Amount, entry.BudgetID = 35000, &budget.ID })
+	assignment := client.Create(factories.Assignment.For("account", overspent), func(assignment *models.Assignment) { assignment.Amount = 0 })
+	client.Create(factories.Entry.For("account", overspent), func(entry *models.Entry) { entry.Amount, entry.AssignmentID = -2000, &assignment.ID })
+	htmx := client.WithHeader("HX-Request", "true")
+
+	htmx.Get(fmt.Sprintf("/accounts/%d/balance", provisioned.ID)).AssertOK().
+		AssertSeeInOrder(`<span class="text-success">350.00 €</span>`, "Dépense", "<small>0.00 €</small>", "Provision", "<small>350.00 €</small>", `<div class="flex-auto w-full">&nbsp;</div>`).
+		AssertDontSee("Affectation")
+	htmx.Get(fmt.Sprintf("/accounts/%d/balance", empty.ID)).AssertOK().
+		AssertSeeInOrder(`<span class="text-success">0.00 €</span>`, "<small>0.00 €</small>", "<small>0.00 €</small>", "&nbsp;").
+		AssertDontSee("Affectation")
+	htmx.Get(fmt.Sprintf("/accounts/%d/balance", overspent.ID)).AssertOK().
+		AssertSeeInOrder(`<span class="text-secondary">-20.00 €</span>`, "Dépense", "<small>0.00 €</small>", "&nbsp;").
+		AssertDontSee("Affectation")
+}
+
+func TestTheSplitOfAnAccountWithoutHtmxGoesBackToTheList(t *testing.T) {
+	client := tests.New(t)
+	account := client.Create(factories.Account)
+
+	client.Get(fmt.Sprintf("/accounts/%d/balance", account.ID)).AssertRedirectToRoute("accounts.index").AssertHeader("Vary", "HX-Request")
+	client.WithHeader("HX-Request", "true").Get("/accounts/999/balance").AssertNotFound()
+	client.Get("/accounts/999/balance").AssertNotFound()
+	client.Get("/accounts/abc/balance").AssertNotFound()
+}

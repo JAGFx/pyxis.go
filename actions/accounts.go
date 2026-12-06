@@ -54,6 +54,42 @@ func getAccount(ctx context.Context, query GetAccount) (models.Account, error) {
 	return accountsWithUse().Find(ctx, query.ID)
 }
 
+// GetAmountBalance splits the money of the account AccountID between its spending, its provisions and its assignments
+// (« Voir la répartition »).
+type GetAmountBalance struct {
+	cqs.Returns[models.AmountBalance]
+
+	AccountID int64
+}
+
+func getAmountBalance(ctx context.Context, query GetAmountBalance) (models.AmountBalance, error) {
+	if _, err := model.Find[models.Account](ctx, query.AccountID); err != nil {
+		return models.AmountBalance{}, err
+	}
+	type sums struct {
+		Spent    int64
+		Forecast int64
+	}
+	entries, err := db.Table("entries").
+		SelectRaw("coalesce(sum(case when budget_id is null then amount end), 0) as spent").
+		SelectRaw("coalesce(sum(case when budget_id is not null then amount end), 0) as forecast").
+		WhereEq("account_id", query.AccountID).
+		First[sums](ctx)
+	if err != nil {
+		return models.AmountBalance{}, err
+	}
+	assignments, err := findAssignments(ctx, FindAssignments{AccountID: query.AccountID})
+	if err != nil {
+		return models.AmountBalance{}, err
+	}
+	var assigned int64
+	for _, assignment := range assignments {
+		assigned += assignment.Balance()
+	}
+
+	return models.AmountBalance{Spent: entries.Spent - assigned, Forecast: entries.Forecast, Assignments: assigned}, nil
+}
+
 // accountsWithUse reads whether each account has entries and assignments, which the rules of Account need.
 func accountsWithUse() *model.Builder[models.Account] {
 	return model.Query[models.Account]().WithExists("entries", "assignments")

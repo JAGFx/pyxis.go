@@ -8,6 +8,7 @@ import (
 var Handlers = []cqs.Handler{
 	cqs.HandleQuery(findAccounts),
 	cqs.HandleQuery(getAccount),
+	cqs.HandleQuery(getAmountBalance),
 	cqs.HandleCommand(createOrUpdateAccount),
 	cqs.HandleCommand(disableAccount),
 	cqs.HandleCommand(enableAccount),
