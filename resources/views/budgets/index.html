@@ -8,8 +8,21 @@
 {{template "list" .}}
 {{end}}
 
+{{define "menu-start"}}
+{{template "components.button" (dict "Icon" "search" "Label" "Chercher" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action" "data-action" "search-form#toggle"))}}
+{{end}}
+
 {{define "menu-end"}}
-{{template "components.button" (dict "Href" (route "budgets.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true))}}
+{{template "components.button" (dict "Href" (route "budgets.create") "Icon" "create" "Label" "Ajouter" "Dir" "right" "Size" "lg" "Attrs" (dict "data-menu-action" true "data-search-form-target" "action"))}}
+{{end}}
+
+{{define "menu-search"}}
+{{template "components.search-panel" (dict "Action" (route "budgets.index") "Target" "#budgets" "Content" (render "search" .Search))}}
+{{end}}
+
+{{define "search"}}
+{{template "components.field-choice" (dict "Name" "enabled" "Label" "Actif" "Value" .Enabled "Options" (list (dict "Value" "all" "Label" "Tout") (dict "Value" "yes" "Label" "Oui") (dict "Value" "no" "Label" "Non")))}}
+{{template "components.field-text" (dict "Name" "name" "Label" "Nom" "Value" .Name)}}
 {{end}}
 
 {{define "list"}}

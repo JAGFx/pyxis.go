@@ -17,17 +17,22 @@ import (
 	"app/rules"
 )
 
-// FindBudgets lists the budgets by name: the active ones when Enabled is true, the disabled ones when false, all when nil.
+// FindBudgets lists the budgets by name: the active ones when Enabled is true, the disabled ones when false, all when nil;
+// only those whose name contains Name, whatever its case, when given.
 type FindBudgets struct {
 	cqs.Returns[[]models.Budget]
 
 	Enabled *bool
+	Name    string
 }
 
 func findBudgets(ctx context.Context, query FindBudgets) ([]models.Budget, error) {
 	budgets := model.Query[models.Budget]().OrderBy("name")
 	if query.Enabled != nil {
 		budgets = budgets.WhereEq("enabled", *query.Enabled)
+	}
+	if query.Name != "" {
+		budgets = budgets.WhereLike("name", contains(query.Name), false)
 	}
 
 	return budgets.Get(ctx)

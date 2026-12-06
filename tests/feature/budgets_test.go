@@ -3,6 +3,7 @@ package feature_test
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"testing"
 
 	"go.laravel.com/db"
@@ -49,7 +50,7 @@ func TestTheBudgetsListLinksToTheNewBudgetFormAndToEachBudgetActions(t *testing.
 	})
 
 	client.Get("/budgets").AssertOK().
-		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action href="http://example.com/budgets/create">`).
+		AssertSee(`<a class="space-x-2 flex items-center justify-end" data-menu-action data-search-form-target="action" href="http://example.com/budgets/create">`).
 		AssertSee(fmt.Sprintf(`data-overlay-trigger-long-press-target-value="budget-%d-actions"`, budget.ID)).
 		AssertSeeInOrder(
 			fmt.Sprintf(`<div id="budget-%d-actions" data-controller="overlay"`, budget.ID),
@@ -240,4 +241,71 @@ func TestAnUnknownBudgetIsNeitherDisabledNorEnabled(t *testing.T) {
 	client.Post("/budgets/999/disabled", nil).AssertNotFound()
 	client.Delete("/budgets/999/disabled").AssertNotFound()
 	client.Post("/budgets/abc/disabled", nil).AssertNotFound()
+}
+
+func TestTheBudgetsAreSearchedByStateAndName(t *testing.T) {
+	client := tests.New(t)
+	for _, name := range []string{"Vacances", "Noël", "Taux 100%", "Taux 1000", "Impôts_locaux", "Impôts locaux"} {
+		client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = name })
+	}
+	client.Create(factories.Budget, func(budget *models.Budget) {
+		budget.Name, budget.Enabled = "Vacances 2020", false
+	})
+	active := []string{"Impôts locaux", "Impôts_locaux", "Noël", "Taux 100%", "Taux 1000", "Vacances"}
+
+	for _, search := range []struct {
+		query string
+		want  []string
+	}{
+		{"", active},
+		{"?enabled=no", []string{"Vacances 2020"}},
+		{"?enabled=all", []string{"Impôts locaux", "Impôts_locaux", "Noël", "Taux 100%", "Taux 1000", "Vacances", "Vacances 2020"}},
+		{"?enabled=yes&name=vacances", []string{"Vacances"}},
+		{"?enabled=all&name=VACANCES", []string{"Vacances", "Vacances 2020"}},
+		{"?name=100%25", []string{"Taux 100%"}},
+		{"?name=s_l", []string{"Impôts_locaux"}},
+		{"?enabled=maybe&name=", active},
+		{"?name=Assurance", nil},
+	} {
+		client.Get("/budgets"+search.query).AssertOK().
+			AssertViewWhere("Budgets", func(budgets []models.Budget) bool {
+				var names []string
+				for _, budget := range budgets {
+					names = append(names, budget.Name)
+				}
+				if !slices.Equal(names, search.want) {
+					t.Errorf("/budgets%s listed %q, want %q", search.query, names, search.want)
+				}
+				return true
+			})
+	}
+}
+
+func TestTheBudgetsSearchFormShowsTheSearchOfThePage(t *testing.T) {
+	client := tests.New(t)
+
+	client.Get("/budgets").AssertOK().
+		AssertSee(`<button class="space-x-2 flex items-center" data-action="search-form#toggle" data-menu-action data-search-form-target="action" type="button">`).
+		AssertSee(`<form method="GET" action="http://example.com/budgets" hx-get="http://example.com/budgets" hx-target="#budgets" hx-swap="outerHTML" hx-push-url="true"`).
+		AssertSeeInOrder("Actif", "Tout", "Oui", "Non", "Nom", "Retour", "Chercher").
+		AssertSee(`<input type="radio" id="enabled_yes" name="enabled" value="yes" checked`)
+
+	client.Get("/budgets?enabled=no&name=vac").AssertOK().
+		AssertSee(`<input type="radio" id="enabled_no" name="enabled" value="no" checked`).
+		AssertDontSee(`value="yes" checked`).
+		AssertSee(`<input type="text" id="name" name="name" value="vac"`)
+}
+
+func TestAnHtmxSearchOfBudgetsAnswersTheListAlone(t *testing.T) {
+	client := tests.New(t)
+	client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Vacances" })
+
+	client.WithHeader("HX-Request", "true").Get("/budgets?name=vac").AssertOK().
+		AssertHeader("Vary", "HX-Request").
+		AssertSee(`<ul id="budgets"`).
+		AssertSee("Vacances").
+		AssertDontSee("<html").
+		AssertDontSee(`data-search-form-target="panel"`)
+
+	client.Get("/budgets").AssertHeader("Vary", "HX-Request").AssertSee("<html")
 }
