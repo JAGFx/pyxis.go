@@ -23,3 +23,28 @@ func TestTheRelativeProgressIsTheSpendingInPercentOfTheAmount(t *testing.T) {
 		}
 	}
 }
+
+func TestABudgetsYearIsOverOnceItsSpendingPassesItsAmount(t *testing.T) {
+	for name, c := range map[string]struct {
+		progress models.BudgetBalanceProgress
+		balance  int64
+		over     bool
+		fill     float64
+	}{
+		"In progress":                    {models.BudgetBalanceProgress{Amount: 80000, Spent: 35000, RelativeProgress: 43.75}, 45000, false, 43.75},
+		"Fully spent":                    {models.BudgetBalanceProgress{Amount: 40000, Spent: 40000, RelativeProgress: 100}, 0, false, 100},
+		"Overspent":                      {models.BudgetBalanceProgress{Amount: 20000, Spent: 25000, RelativeProgress: 125}, -5000, true, 100},
+		"A budget of 0 spent on":         {models.BudgetBalanceProgress{Spent: 5000}, -5000, true, 100},
+		"A budget of 0 without spending": {models.BudgetBalanceProgress{}, 0, false, 0},
+	} {
+		if got := c.progress.Balance(); got != c.balance {
+			t.Errorf("%s: Balance() = %d, want %d", name, got, c.balance)
+		}
+		if got := c.progress.Over(); got != c.over {
+			t.Errorf("%s: Over() = %v, want %v", name, got, c.over)
+		}
+		if got := c.progress.Fill(); got != c.fill {
+			t.Errorf("%s: Fill() = %v, want %v", name, got, c.fill)
+		}
+	}
+}

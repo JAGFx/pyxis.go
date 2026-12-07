@@ -6,7 +6,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 
 ## Where it stands
 
-2026-12-07: the base and the five domains are done, the operations are under way (transfer, balancing, periodic entries and the budgets' history done); the journal's plan has the detail.
+2026-12-07: the base and the five domains are done, the operations are done (transfer, balancing, periodic entries, the budgets' history and the home page); the journal's plan has the detail.
 
 | Part | State |
 |---|---|
@@ -24,8 +24,9 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 | Transfers | An amount moved on an account between two budgets, or with the spending, from the balance's button: two entries flagged « Transfert » |
 | Balancing | What the past years left on a budget for an account brought back to its spending, from the budget's actions: two entries flagged « Équilibrage » |
 | Budgets' history | Each 1 January at 01:00 UTC, the scheduler records the past year of each budget spent on: its spending against its amount |
+| Home page | « Statistiques »: each budget's spending of the year against its amount, its balance and a progress ring; a past year picked from the histories |
 
-Next: the home page's balances and budget progress (3.5); the « Statistiques » home page stays empty until then.
+Next: the data, demo data loaded locally (4.1), then a pyxis database taken over (4.2).
 
 ## Requirements
 

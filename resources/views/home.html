@@ -4,4 +4,44 @@
 
 {{define "content"}}
 {{template "components.page-title" (dict "Icon" "statistics" "Label" "Statistiques")}}
+
+<div class="space-y-2">
+    {{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Content" (render "year" .Search))}}
+
+    {{template "progresses" .}}
+</div>
+{{end}}
+
+{{define "year"}}
+<form method="GET" action="{{route "home"}}" hx-get="{{route "home"}}" hx-trigger="change" hx-target="#budget-balance-progresses" hx-swap="outerHTML" hx-push-url="true">
+    {{template "components.field-select" (dict "Name" "year" "Value" (print .Year) "Options" .YearOptions)}}
+</form>
+{{end}}
+
+{{define "progresses"}}
+<ul id="budget-balance-progresses" class="space-y-2 flex flex-col">
+    {{range .Progresses}}
+        <li>{{template "components.list-item" (dict "Content" .Name "Detail" (render "progress" .))}}</li>
+    {{else}}
+        <li>{{template "components.list-item" (dict "Content" "Aucune donnée" "Attrs" (dict "class" "text-center"))}}</li>
+    {{end}}
+</ul>
+{{end}}
+
+{{define "progress"}}
+{{- $color := "success"}}{{if .Over}}{{$color = "secondary"}}{{end -}}
+<div class="flex-auto flex justify-between items-center space-x-2 mt-2 relative">
+    {{template "components.metric-overview-item" (dict "Title" "Montant" "Value" (currency .Amount false))}}
+    {{template "components.metric-overview-item" (dict "Title" "Dépenses" "Value" (currency .Spent false))}}
+    {{template "components.metric-overview-item" (dict "Title" "Balance" "Value" (currency .Balance true) "Color" $color)}}
+    <div class="flex-auto w-full">&nbsp;</div>
+    <div class="absolute flex justify-center items-center pe-2 pb-2 right-0.5 -translate-y-3">
+        <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Fill}}"
+            style="--p: {{.Fill}}; {{if .Over}}--c: var(--color-secondary);{{else}}--c: var(--color-primary);{{end}}"
+            class="relative grid place-items-center h-16 w-16 rounded-full bg-[conic-gradient(from_270deg,var(--c)_calc(var(--p)*1%),var(--color-black)_0)]">
+            <div class="absolute inset-[14%] rounded-full bg-gradient-purple2"></div>
+            <small class="relative text-white">{{if .Amount}}{{percent .RelativeProgress}}{{else}}–{{end}}</small>
+        </div>
+    </div>
+</div>
 {{end}}

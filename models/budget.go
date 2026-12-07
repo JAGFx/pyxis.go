@@ -108,6 +108,35 @@ func (p BudgetProgress) RelativeProgress() float64 {
 	return float64(p.Progress) * 100 / float64(p.Amount)
 }
 
+// BudgetBalanceProgress is a budget's year as the home page shows it, in cents: this year's spending, or the record of a
+// past year (pyxis's BudgetBalanceProgressValueObject).
+type BudgetBalanceProgress struct {
+	Name             string
+	Amount           int64
+	Spent            int64
+	RelativeProgress float64
+}
+
+// Balance is what the amount has left, negative once over.
+func (p BudgetBalanceProgress) Balance() int64 {
+	return p.Amount - p.Spent
+}
+
+// Over reports whether the spending went beyond the amount: for a budget of 0, from its first spending, though its
+// progress stays at 0.
+func (p BudgetBalanceProgress) Over() bool {
+	return p.Spent > p.Amount
+}
+
+// Fill is how much of the progress ring is filled, in percent: the progress up to 100, all of it once over.
+func (p BudgetBalanceProgress) Fill() float64 {
+	if p.Over() {
+		return 100
+	}
+
+	return min(p.RelativeProgress, 100)
+}
+
 // HistoryBudget is a budget's yearly snapshot, taken on 1 January for the year before.
 type HistoryBudget struct {
 	ID               int64     `json:"id"`

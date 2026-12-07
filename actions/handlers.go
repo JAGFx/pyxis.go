@@ -22,6 +22,8 @@ var Handlers = []cqs.Handler{
 	cqs.HandleQuery(findBudgetProgresses),
 	cqs.HandleQuery(findHistoryBudgets),
 	cqs.HandleCommand(generateHistoryBudgetsForYear),
+	cqs.HandleQuery(getBudgetBalanceProgresses),
+	cqs.HandleQuery(getHistoryAvailableYears),
 	cqs.HandleQuery(findAssignments),
 	cqs.HandleQuery(getAssignment),
 	cqs.HandleCommand(createOrUpdateAssignment),

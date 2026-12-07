@@ -95,3 +95,64 @@ func generateHistoryBudgetsForYear(ctx context.Context, command GenerateHistoryB
 
 	return nil
 }
+
+// GetBudgetBalanceProgresses lists the budgets' year Year as the home page shows it, by budget id: this year, the
+// budgets spent on so far, their progress computed; a past year, its histories as they were recorded.
+type GetBudgetBalanceProgresses struct {
+	cqs.Returns[[]models.BudgetBalanceProgress]
+
+	Year int
+}
+
+func getBudgetBalanceProgresses(ctx context.Context, query GetBudgetBalanceProgresses) ([]models.BudgetBalanceProgress, error) {
+	if query.Year == date.Now(ctx).UTC().Year() {
+		progresses, err := cqs.Ask(ctx, FindBudgetProgresses{Year: query.Year})
+		if err != nil {
+			return nil, err
+		}
+		balances := make([]models.BudgetBalanceProgress, len(progresses))
+		for i, progress := range progresses {
+			balances[i] = models.BudgetBalanceProgress{
+				Name: progress.Name, Amount: progress.Amount, Spent: progress.Progress, RelativeProgress: progress.RelativeProgress(),
+			}
+		}
+
+		return balances, nil
+	}
+
+	histories, err := cqs.Ask(ctx, FindHistoryBudgets{Year: query.Year})
+	if err != nil {
+		return nil, err
+	}
+	balances := make([]models.BudgetBalanceProgress, len(histories))
+	for i, history := range histories {
+		balances[i] = models.BudgetBalanceProgress{Amount: history.Amount, RelativeProgress: history.RelativeProgress}
+		if history.Budget != nil {
+			balances[i].Name = history.Budget.Name
+		}
+		if history.Spent != nil {
+			balances[i].Spent = *history.Spent
+		}
+	}
+
+	return balances, nil
+}
+
+// GetHistoryAvailableYears lists the years the budgets' histories record, most recent first.
+type GetHistoryAvailableYears struct {
+	cqs.Returns[[]int]
+}
+
+func getHistoryAvailableYears(ctx context.Context, _ GetHistoryAvailableYears) ([]int, error) {
+	type row struct{ Year int }
+	rows, err := db.Table("history_budgets").SelectRaw("distinct year(date) as year").OrderByDesc("year").Get[row](ctx)
+	if err != nil {
+		return nil, err
+	}
+	years := make([]int, len(rows))
+	for i, row := range rows {
+		years[i] = row.Year
+	}
+
+	return years, nil
+}
