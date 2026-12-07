@@ -9,12 +9,12 @@ ACTIONLINT_VERSION := 1.7.12
 GO ?= bin/go
 NPM ?= bin/npm
 
-.PHONY: init build up down restart logs shell migrate test lint image smoke ci
+.PHONY: init build up down restart logs shell migrate seed test lint image smoke ci
 
-init: build ## First run: image, dependencies, .env, database
+init: build ## First run: image, dependencies, .env, database with the demo data
 	@bin/npm ci
 	@test -f .env || bin/laravel key:generate
-	@bin/laravel migrate
+	@$(MAKE) seed
 	@$(MAKE) up
 
 build:
@@ -36,6 +36,9 @@ shell:
 
 migrate:
 	@bin/laravel migrate
+
+seed: ## Rebuild the dev database with the demo data: pyxis's fixtures and scenarios
+	@bin/laravel migrate:fresh --seed
 
 test: ## Go tests on MySQL, with the race detector
 	@$(GO) test -race ./...
