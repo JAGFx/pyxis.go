@@ -11,6 +11,8 @@ services:
         command: laravel dev
         environment:
             SERVER_HOST: 0.0.0.0
+            # The database make import loads a pyxis dump into, for pyxis:import.
+            PYXIS_DATABASE_URL: mysql://root:pyxis@db:3306/pyxis_source
         volumes:
             - ./:/app
             - go-mod:/go/pkg/mod

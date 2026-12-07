@@ -43,6 +43,8 @@ func Options() laravel.Options {
 			return template.FuncMap{"icon": resources.Icon, "currency": resources.Currency, "percent": resources.Percent, "dateTime": resources.DateTime, "errorTitle": resources.ErrorTitle}
 		},
 
+		Configure: configure,
+
 		Drivers:    []db.Driver{mysql.Driver},
 		Migrations: migrations.All,
 		Schema:     schema.Dumps,
@@ -55,5 +57,12 @@ func Options() laravel.Options {
 
 		Services: laravel.BuildServices(services.New),
 		Packages: []laravel.Package{cqs.New(actions.Handlers...)},
+	}
+}
+
+func configure(cfg *config.Config, env *config.Env) {
+	// The pyxis database whose data pyxis:import copies.
+	cfg.Database.Connections = map[string]config.Connection{
+		"pyxis": {URL: env.String("PYXIS_DATABASE_URL", "")},
 	}
 }

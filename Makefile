@@ -9,7 +9,7 @@ ACTIONLINT_VERSION := 1.7.12
 GO ?= bin/go
 NPM ?= bin/npm
 
-.PHONY: init build up down restart logs shell migrate seed test lint image smoke ci
+.PHONY: init build up down restart logs shell migrate seed import test lint image smoke ci
 
 init: build ## First run: image, dependencies, .env, database with the demo data
 	@bin/npm ci
@@ -39,6 +39,13 @@ migrate:
 
 seed: ## Rebuild the dev database with the demo data: pyxis's fixtures and scenarios
 	@bin/laravel migrate:fresh --seed
+
+import: ## Rebuild the dev database with a pyxis dump's data (pyxis at master): make import DUMP=<file>
+	@test -f "$(DUMP)" || { echo 'Usage: make import DUMP=<pyxis dump .sql>'; exit 1; }
+	@docker compose exec -T db sh -c 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot -e "drop database if exists pyxis_source; create database pyxis_source"'
+	@docker compose exec -T db sh -c 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -uroot --default-character-set=utf8mb4 pyxis_source' < "$(DUMP)"
+	@bin/laravel migrate:fresh
+	@bin/laravel pyxis:import
 
 test: ## Go tests on MySQL, with the race detector
 	@$(GO) test -race ./...

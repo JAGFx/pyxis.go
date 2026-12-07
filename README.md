@@ -6,7 +6,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 
 ## Where it stands
 
-2026-12-07: the base and the five domains are done, the operations are done (transfer, balancing, periodic entries, the budgets' history and the home page), the demo data loads locally; the journal's plan has the detail.
+2026-12-07: the base and the five domains are done, the operations are done (transfer, balancing, periodic entries, the budgets' history and the home page), the demo data loads locally, a pyxis database is imported locally; the journal's plan has the detail.
 
 | Part | State |
 |---|---|
@@ -26,8 +26,9 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 | Budgets' history | Each 1 January at 01:00 UTC, the scheduler records the past year of each budget spent on: its spending against its amount |
 | Home page | « Statistiques »: each budget's spending of the year against its amount, its balance and a progress ring; a past year picked from the histories |
 | Demo data | pyxis's dev fixtures and its scenarios to check by hand, the same at each load, dated from the day of the load: `make seed` |
+| pyxis data | A dump of a pyxis database at `master` copied as it is into the dev database: `make import DUMP=<file>`; no production switch for now, Laravel for Go being in beta |
 
-Next: a pyxis database taken over (4.2).
+Next: the transfer's target budget no longer offering its source budget (6.1).
 
 ## Requirements
 
@@ -51,6 +52,7 @@ The interface is mobile first, as pyxis: in a desktop browser, open the develope
 | `make logs` | Follow the app logs (server, queue worker, Vite) |
 | `make migrate` | Run the migrations |
 | `make seed` | Rebuild the dev database with the demo data, its rows lost |
+| `make import DUMP=<file>` | Rebuild the dev database with the data of a pyxis dump, pyxis at `master` (its 26 migrations); an older one is refused |
 | `make test` | Run the Go tests on MySQL, with the race detector |
 | `make lint` | golangci-lint (`gofmt`, `go vet` included), frontend lint, format and types, actionlint on the workflows |
 | `make shell` | A shell in the app container |
