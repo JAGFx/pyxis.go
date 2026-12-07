@@ -6,7 +6,7 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 
 ## Where it stands
 
-2026-12-06: the base and the five domains are done, the operations come next; the journal's plan has the detail.
+2026-12-07: the base and the five domains are done, the operations are under way (the transfer is done); the journal's plan has the detail.
 
 | Part | State |
 |---|---|
@@ -21,8 +21,9 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 | Assignments | Listed with their balance and target, created and changed within what their account has left, removed, searched |
 | Entries | Listed newest first, six per page, a flag as a badge; the balance of all the accounts at the top of every page; entered and changed within their assignment's balance, removed, searched by name, type, flags, account and budget |
 | Periodic entries | Listed with their monthly total, type and day; created and changed, a « Balance » feeding an assignment or a provision split over budgets; removed, searched by state, name and type. Applying them each day comes with the operations |
+| Transfers | An amount moved on an account between two budgets, or with the spending, from the balance's button: two entries flagged « Transfert » |
 
-Next: the operations (3.x), applying the periodic entries among them. The « Statistiques » home page stays empty until step 3.5.
+Next: the other operations (3.2 to 3.5), applying the periodic entries among them. The « Statistiques » home page stays empty until step 3.5.
 
 ## Requirements
 

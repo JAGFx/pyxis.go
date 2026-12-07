@@ -290,7 +290,8 @@ func TestAnEntryIsEnteredAsASpendingOrAProvision(t *testing.T) {
 	account := client.Create(factories.Account, func(account *models.Account) { account.Name = "Livret A" })
 	budget := client.Create(factories.Budget, func(budget *models.Budget) { budget.Name = "Courses" })
 
-	client.From("/entries/create").Post("/entries", entryForm(account, "Boulangerie", "-12.5", nil, nil)).
+	// A flag sent with the form is not stored: only the application flags its entries.
+	client.From("/entries/create").Post("/entries", with(entryForm(account, "Boulangerie", "-12.5", nil, nil), "flags[]", string(models.FlagBalance))).
 		AssertRedirectToRoute("entries.index")
 	client.AssertDatabaseHas("entries", db.Values{"account_id": account.ID, "name": "Boulangerie", "amount": -1250, "budget_id": nil, "assignment_id": nil})
 

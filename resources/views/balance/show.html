@@ -33,6 +33,9 @@
         <small class="text-muted"><i class="{{icon "spent"}}"></i> Dépense</small>
         <span>{{currency .Balance.Spent false}}</span>
     </div>
+    <div class="flex-none">
+        {{template "components.button" (dict "Href" (route "transfers.create") "Color" "transparent-25" "Icon" "transfer")}}
+    </div>
     <div class="flex content-center items-center flex-col flex-auto w-full">
         <small class="text-muted"><i class="{{icon "forecast"}}"></i> Provision</small>
         <span>{{currency .Balance.Forecast false}}</span>

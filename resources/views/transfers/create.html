@@ -1,0 +1,24 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Transfert"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "transfer" "Label" "Transfert")}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{route "transfers.store"}}">
+    {{csrfField}}
+
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions)}}
+    {{template "components.field-select" (dict "Name" "budget_source" "Label" "Budget source" "Value" (old "budget_source" "") "Options" .BudgetOptions)}}
+    {{template "components.field-select" (dict "Name" "budget_target" "Label" "Budget cible" "Value" (old "budget_target" "") "Options" .BudgetOptions)}}
+    {{template "components.field-text" (dict "Name" "amount" "Label" "Montant" "Required" true "Type" "number" "Step" "0.01" "Suffix" "€" "Value" (old "amount" ""))}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}

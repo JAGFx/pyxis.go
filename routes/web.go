@@ -18,6 +18,7 @@ import (
 	"app/handlers/entries"
 	"app/handlers/home"
 	"app/handlers/periodicentries"
+	"app/handlers/transfers"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
@@ -71,6 +72,11 @@ func Web(route *routing.Router, cfg *config.Config) {
 		Edit:    periodicentries.Edit,
 		Update:  periodicentries.Update,
 		Destroy: periodicentries.Destroy,
+	})
+
+	route.Resource("transfers", routing.Resource{
+		Create: transfers.Create,
+		Store:  transfers.Store,
 	})
 
 	route.Fallback(func(*web.Request) *web.Response {

@@ -89,14 +89,16 @@ func getEntry(ctx context.Context, query GetEntry) (models.Entry, error) {
 
 // CreateOrUpdateEntry creates an entry when ID is 0, changes the entry ID otherwise. Amount is in euros, as typed;
 // BudgetID is nil for a spending. AssignmentID, the assignment the entry draws on, is read when entering only: a changed
-// entry keeps its own. ID comes from the route, never from the form.
+// entry keeps its own. ID comes from the route, never from the form; so do Flags, which the application's operations
+// set on the entries they make (a transfer), stored when entering only.
 type CreateOrUpdateEntry struct {
-	ID           int64           `json:"-"`
-	AccountID    int64           `json:"account"`
-	Name         string          `json:"name"`
-	Amount       numeric.Decimal `json:"amount"`
-	BudgetID     *int64          `json:"budget"`
-	AssignmentID *int64          `json:"assignment"`
+	ID           int64             `json:"-"`
+	AccountID    int64             `json:"account"`
+	Name         string            `json:"name"`
+	Amount       numeric.Decimal   `json:"amount"`
+	BudgetID     *int64            `json:"budget"`
+	AssignmentID *int64            `json:"assignment"`
+	Flags        models.EntryFlags `json:"-"`
 }
 
 func (c *CreateOrUpdateEntry) Rules() validation.Rules {
@@ -233,6 +235,7 @@ func createOrUpdateEntry(ctx context.Context, command CreateOrUpdateEntry) error
 	if command.ID == 0 {
 		return model.Create(ctx, &models.Entry{
 			AccountID: command.AccountID, Name: command.Name, Amount: amount, BudgetID: command.BudgetID, AssignmentID: command.AssignmentID,
+			Flags: db.JSON[models.EntryFlags]{V: command.Flags},
 		})
 	}
 

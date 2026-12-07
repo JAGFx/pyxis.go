@@ -46,6 +46,9 @@ func TestTheBalanceSplitsTheMoneyOfAllTheAccounts(t *testing.T) {
 			`<div class="text-3xl"><span>1 250.00 €</span></div>`,
 			`<small class="text-muted"><i class="fa-solid fa-leaf"></i> Dépense</small>`,
 			"<span>600.00 €</span>",
+			`href="http://example.com/transfers/create"`,
+			`<div class="w-8 h-8 rounded-full p-2 flex justify-center items-center bg-white/25 text-white">`,
+			`<i class="fa-solid fa-right-left"></i>`,
 			`<small class="text-muted"><i class="fa-solid fa-shield-halved"></i> Provision</small>`,
 			"<span>450.00 €</span>",
 		).
