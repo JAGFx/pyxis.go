@@ -63,3 +63,37 @@ func (p PeriodicEntry) TotalAmount() int64 {
 func (p PeriodicEntry) ExecutionDay() int {
 	return p.ExecutionDate.UTC().Day()
 }
+
+// AppliesOn reports whether the periodic entry applies on the day: on its execution day, or on the month's last day when
+// the month has no such day (the 31st on 30 November).
+func (p PeriodicEntry) AppliesOn(day time.Time) bool {
+	day = day.UTC()
+	lastDay := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+
+	return day.Day() == min(p.ExecutionDay(), lastDay)
+}
+
+// AppliedIn reports whether the periodic entry was already applied in the day's month.
+func (p PeriodicEntry) AppliedIn(day time.Time) bool {
+	if p.LastExecutionDate == nil {
+		return false
+	}
+	last, day := p.LastExecutionDate.UTC(), day.UTC()
+
+	return last.Year() == day.Year() && last.Month() == day.Month()
+}
+
+// ShareOf is what the periodic entry provisions on the budget in the month: its yearly amount divided by 12, the
+// remainder's cents going one each to the first months, so the twelve add up to the yearly amount; nothing for a
+// disabled budget (pyxis's getAmountFor).
+func (p PeriodicEntry) ShareOf(budget Budget, month time.Month) int64 {
+	if !budget.Enabled {
+		return 0
+	}
+	share := budget.Amount / monthSplit
+	if int64(month) <= budget.Amount%monthSplit {
+		share++
+	}
+
+	return share
+}

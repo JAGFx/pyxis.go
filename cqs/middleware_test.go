@@ -3,6 +3,7 @@ package cqs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -231,6 +232,15 @@ func TestExpectedFailuresAreLoggedAsSkippedAndStillReturned(t *testing.T) {
 	t.Run("still matched", func(t *testing.T) {
 		if err := cqs.Skip(notDue); !errors.Is(err, notDue) {
 			t.Errorf("got %v, want the skipped error to match the original", err)
+		}
+	})
+
+	t.Run("told from a failure", func(t *testing.T) {
+		if !cqs.Skipped(fmt.Errorf("periodic entry 3: %w", cqs.Skip(notDue))) {
+			t.Error("a skipped error, wrapped, is not told as skipped")
+		}
+		if cqs.Skipped(notDue) || cqs.Skipped(web.Errorf(http.StatusForbidden, "The budget is closed.")) || cqs.Skipped(nil) {
+			t.Error("an error not marked with Skip is told as skipped")
 		}
 	})
 }

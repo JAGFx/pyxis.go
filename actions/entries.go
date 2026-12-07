@@ -103,15 +103,20 @@ type CreateOrUpdateEntry struct {
 
 func (c *CreateOrUpdateEntry) Rules() validation.Rules {
 	return validation.For(c,
-		// A blank account reads as 0, which Required lets through: ActiveAccount answers it.
-		rule.Field(&c.AccountID, rule.Bail, rules.ActiveAccount, rule.Func(c.keepsItsAssignment)),
+		// The entries the application makes take the account and the budget their operation gives, a disabled one
+		// included (balancing a disabled budget, applying a disabled account's periodic entry): only those the user types
+		// want active ones, pyxis's form offering no other. A blank account reads as 0, which ActiveAccount answers.
+		rule.Field(&c.AccountID, rule.Bail, rule.When(c.typed(), rules.ActiveAccount), rule.Func(c.keepsItsAssignment)),
 		rule.Field(&c.Name, rules.Required, rules.MaxLength(255)),
 		rule.Field(&c.Amount, rule.Bail, rules.Money, rules.NonZeroAmount, rule.Func(c.fitsTheAssignment)),
-		// The entries the application makes take the budget their operation checked, a disabled one included (balancing
-		// it): only those the user types want an active one, pyxis's form offering no other.
-		rule.Field(&c.BudgetID, rule.Bail, rule.When(len(c.Flags) == 0, rules.ActiveBudget), rule.Func(c.leavesTheAssignmentWithout)),
+		rule.Field(&c.BudgetID, rule.Bail, rule.When(c.typed(), rules.ActiveBudget), rule.Func(c.leavesTheAssignmentWithout)),
 		rule.Field(&c.AssignmentID, rule.Bail, rule.Func(c.isOfTheAccount), rule.Func(c.goesWithoutBudget)),
 	)
+}
+
+// typed reports whether the user typed the entry, rather than an operation of the application making it.
+func (c *CreateOrUpdateEntry) typed() bool {
+	return len(c.Flags) == 0
 }
 
 const assignmentWithBudget = "Une affectation ne peut être utilisée que pour une entrée sans budget."

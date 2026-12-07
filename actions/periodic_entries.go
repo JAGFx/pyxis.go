@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"go.laravel.com/date"
@@ -186,4 +187,113 @@ func removePeriodicEntry(ctx context.Context, command RemovePeriodicEntry) error
 	}
 
 	return model.Delete(ctx, &periodic)
+}
+
+// The periodic entries ApplyPeriodicEntry skips, pyxis's expected failures.
+var (
+	errPeriodicEntryDisabled = errors.New("the periodic entry is disabled")
+	errPeriodicEntryNotDue   = errors.New("the periodic entry is not scheduled for today")
+	errPeriodicEntryApplied  = errors.New("the periodic entry has already been applied this month")
+)
+
+// ApplyPeriodicEntry applies the periodic entry ID on Date, a day: a « Balance », one entry of its amount feeding its
+// assignment; a provision, one entry per active budget of the month's share; each flagged « Entrée périodique ». A
+// periodic entry disabled, not due that day or already applied that month is skipped. One stopping at its assignment's
+// target is disabled once the target is reached, without being applied when it already was.
+type ApplyPeriodicEntry struct {
+	ID   int64
+	Date time.Time
+}
+
+func applyPeriodicEntry(ctx context.Context, command ApplyPeriodicEntry) error {
+	periodic, err := cqs.Ask(ctx, GetPeriodicEntry{ID: command.ID})
+	if err != nil {
+		return err
+	}
+	switch {
+	case !periodic.Enabled:
+		return cqs.Skip(errPeriodicEntryDisabled)
+	case !periodic.AppliesOn(command.Date):
+		return cqs.Skip(errPeriodicEntryNotDue)
+	case periodic.AppliedIn(command.Date):
+		return cqs.Skip(errPeriodicEntryApplied)
+	}
+	// Enabled again while its target is still reached: disabled without feeding the assignment, and without an error,
+	// which would roll the disabling back.
+	if reached, err := reachedItsTarget(ctx, periodic); err != nil || reached {
+		if err != nil {
+			return err
+		}
+
+		return disableAtTarget(ctx, periodic, false)
+	}
+
+	for _, entry := range periodicEntries(periodic, command.Date.UTC().Month()) {
+		if err := cqs.Dispatch(ctx, entry); err != nil {
+			return err
+		}
+	}
+	if err := model.Update(ctx, &periodic, db.Values{"last_execution_date": command.Date}); err != nil {
+		return err
+	}
+	// The entry just made counts in the assignment's balance.
+	if reached, err := reachedItsTarget(ctx, periodic); err != nil || !reached {
+		return err
+	}
+
+	return disableAtTarget(ctx, periodic, true)
+}
+
+// periodicEntries are the entries the periodic entry makes in the month: its amount for a « Balance », the month's
+// share of each of its active budgets for a provision.
+func periodicEntries(periodic models.PeriodicEntry, month time.Month) []CreateOrUpdateEntry {
+	flags := models.EntryFlags{models.FlagPeriodicEntry}
+	if !periodic.IsForecast() {
+		return []CreateOrUpdateEntry{{
+			AccountID: periodic.AccountID, Name: periodic.Name, Amount: numeric.New(*periodic.Amount, 2),
+			AssignmentID: periodic.AssignmentID, Flags: flags,
+		}}
+	}
+	var entries []CreateOrUpdateEntry
+	for _, budget := range periodic.Budgets {
+		share := periodic.ShareOf(budget, month)
+		if share <= 0 {
+			continue
+		}
+		entries = append(entries, CreateOrUpdateEntry{
+			AccountID: periodic.AccountID, Name: truncated(periodic.Name+" - "+budget.Name, 255), Amount: numeric.New(share, 2),
+			BudgetID: &budget.ID, Flags: flags,
+		})
+	}
+
+	return entries
+}
+
+// truncated cuts the text to n characters at most.
+func truncated(text string, n int) string {
+	if runes := []rune(text); len(runes) > n {
+		return string(runes[:n])
+	}
+
+	return text
+}
+
+// reachedItsTarget reports whether the periodic entry stops at its assignment's target, and the assignment reached it.
+func reachedItsTarget(ctx context.Context, periodic models.PeriodicEntry) (bool, error) {
+	if !periodic.DisableWhenTargetReached || periodic.AssignmentID == nil {
+		return false, nil
+	}
+	assignment, err := cqs.Ask(ctx, GetAssignment{ID: *periodic.AssignmentID})
+
+	return err == nil && assignment.TargetCompleted(), err
+}
+
+func disableAtTarget(ctx context.Context, periodic models.PeriodicEntry, applied bool) error {
+	if err := model.Update(ctx, &periodic, db.Values{"enabled": false}); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "Periodic entry disabled: assignment target reached",
+		"periodic_entry_id", periodic.ID, "assignment_id", *periodic.AssignmentID, "applied", applied)
+
+	return nil
 }

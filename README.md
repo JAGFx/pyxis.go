@@ -20,11 +20,11 @@ The dev journal carries the whole rewrite: spec, plan, decisions, progress. Star
 | Budgets | Listed with the past years' carry-over, created, changed, disabled and enabled again, searched; each budget's split by account |
 | Assignments | Listed with their balance and target, created and changed within what their account has left, removed, searched |
 | Entries | Listed newest first, six per page, a flag as a badge; the balance of all the accounts at the top of every page; entered and changed within their assignment's balance, removed, searched by name, type, flags, account and budget |
-| Periodic entries | Listed with their monthly total, type and day; created and changed, a « Balance » feeding an assignment or a provision split over budgets; removed, searched by state, name and type. Applying them each day comes with the operations |
+| Periodic entries | Listed with their monthly total, type and day; created and changed, a « Balance » feeding an assignment or a provision split over budgets; removed, searched by state, name and type; applied each day at 14:00 UTC by the scheduler, a « Balance » as one entry, a provision as each budget's monthly share, flagged « Entrée périodique » |
 | Transfers | An amount moved on an account between two budgets, or with the spending, from the balance's button: two entries flagged « Transfert » |
 | Balancing | What the past years left on a budget for an account brought back to its spending, from the budget's actions: two entries flagged « Équilibrage » |
 
-Next: the other operations (3.3 to 3.5), applying the periodic entries first. The « Statistiques » home page stays empty until step 3.5.
+Next: the other operations (3.4 and 3.5), the past year's budgets historized first. The « Statistiques » home page stays empty until step 3.5.
 
 ## Requirements
 
@@ -85,7 +85,7 @@ git push origin v1.0.0
 
 ## Production image
 
-`make image` builds the production image, `pyxis-go:latest`. It is self-sufficient: at start it waits for its database, dumps it before pending migrations, runs them, then serves on port 8000. The same image started with `./app schedule:work` runs the scheduled tasks.
+`make image` builds the production image, `pyxis-go:latest`. It is self-sufficient: at start it waits for its database, dumps it before pending migrations, runs them, then serves on port 8000. The same image started with `./app schedule:work` runs the scheduled tasks (`./app schedule:list`). A day the scheduler missed is applied by hand: `./app periodic-entries:apply --target-date=2026-12-05`.
 
 `docker/compose.prod.yaml` runs it as on the server (app, scheduler, MySQL 8.2), the model for the server's own compose file:
 

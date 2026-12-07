@@ -181,10 +181,18 @@ type skipped struct{ error }
 
 func (s skipped) Unwrap() error { return s.error }
 
+// Skipped reports whether err was marked as an expected failure with Skip, so a caller going through many messages
+// tells what it skipped from what failed.
+func Skipped(err error) bool {
+	_, ok := errors.AsType[skipped](err)
+
+	return ok
+}
+
 // expected tells a skipped failure, or an error carrying a 4xx status (404, 403...), which Laravel treats
 // as an expected outcome rather than a fault.
 func expected(err error) bool {
-	if _, ok := errors.AsType[skipped](err); ok {
+	if Skipped(err) {
 		return true
 	}
 	coded, ok := errors.AsType[interface {
