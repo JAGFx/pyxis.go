@@ -211,6 +211,64 @@ func enableBudget(ctx context.Context, command EnableBudget) error {
 	return model.Update(ctx, &budget, db.Values{"enabled": true})
 }
 
+// ErrCannotBalance refuses to balance a read-only budget, or one the past years left nothing on (pyxis's
+// BudgetVoter::BALANCE).
+var ErrCannotBalance = web.Errorf(http.StatusForbidden, "Seul un budget hors lecture seule, avec un report des années passées, peut être équilibré.")
+
+// ApplyBudgetAccountBalance brings back to the spending of the account AccountID what the past years left on the budget
+// BudgetID for it: two entries flagged « Équilibrage », named after the budget, the spending's taking the carry-over
+// and the budget's giving it up. BudgetID comes from the route.
+type ApplyBudgetAccountBalance struct {
+	BudgetID  int64 `json:"-"`
+	AccountID int64 `json:"account"`
+}
+
+func (c *ApplyBudgetAccountBalance) Rules() validation.Rules {
+	return validation.For(c,
+		rule.Field(&c.AccountID, rule.Func(c.carriesSomething)),
+	)
+}
+
+// carriesSomething refuses a budget that cannot be balanced, as pyxis's voter did before its form, then offers the
+// active accounts the past years left something on (pyxis's choice list).
+func (c *ApplyBudgetAccountBalance) carriesSomething(ctx context.Context, field validation.Field) error {
+	budget, err := cqs.Ask(ctx, GetBudget{ID: c.BudgetID})
+	if err != nil {
+		return err
+	}
+	if !budget.CanBalance() {
+		return ErrCannotBalance
+	}
+	cashFlows, err := cqs.Ask(ctx, GetBudgetCashFlowsByAccount{BudgetID: c.BudgetID})
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(cashFlows, func(cashFlow models.BudgetCashFlow) bool { return cashFlow.AccountID == c.AccountID }) {
+		return field.Fail("Le choix sélectionné est invalide.")
+	}
+
+	return nil
+}
+
+func applyBudgetAccountBalance(ctx context.Context, command ApplyBudgetAccountBalance) error {
+	budget, err := cqs.Ask(ctx, GetBudget{ID: command.BudgetID})
+	if err != nil {
+		return err
+	}
+	cashFlow := budget.CashFlowOn(command.AccountID)
+	balancing := models.EntryFlags{models.FlagBalance}
+	for _, entry := range []CreateOrUpdateEntry{
+		{AccountID: command.AccountID, Name: budget.Name, Amount: numeric.New(cashFlow, 2), Flags: balancing},
+		{AccountID: command.AccountID, Name: budget.Name, Amount: numeric.New(-cashFlow, 2), BudgetID: &budget.ID, Flags: balancing},
+	} {
+		if err := cqs.Dispatch(ctx, entry); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // cents converts an amount in euros, of two decimals at most, into cents.
 func cents(euros numeric.Decimal) (int64, error) {
 	return strconv.ParseInt(euros.Mul(numeric.FromInt(100)).Round(0).String(), 10, 64)

@@ -51,8 +51,8 @@ func TestTheTransferFormOffersTheActiveAccountsAndTheSpendingThenTheActiveBudget
 		AssertDontSee(`<p class="text-muted text-sm leading-4">`)
 }
 
-// transferredEntry is what an entry made by a transfer holds: the spending's has no budget, 0.
-type transferredEntry struct {
+// flaggedEntry is what an entry made by an operation holds: a spending's has no budget, 0.
+type flaggedEntry struct {
 	Account int64
 	Name    string
 	Amount  int64
@@ -60,22 +60,22 @@ type transferredEntry struct {
 	Flags   string
 }
 
-// assertTransferred checks the entries flagged « Transfert », by id.
-func assertTransferred(t *testing.T, client *laraveltest.Client, want ...transferredEntry) {
+// assertFlagged checks the entries carrying the flag, by id.
+func assertFlagged(t *testing.T, client *laraveltest.Client, flag models.EntryFlag, want ...flaggedEntry) {
 	t.Helper()
-	entries, err := model.Query[models.Entry]().WhereJSONContains("flags", models.FlagTransfer).OrderBy("id").Get(client.Context())
+	entries, err := model.Query[models.Entry]().WhereJSONContains("flags", flag).OrderBy("id").Get(client.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make([]transferredEntry, len(entries))
+	got := make([]flaggedEntry, len(entries))
 	for i, entry := range entries {
-		got[i] = transferredEntry{Account: entry.AccountID, Name: entry.Name, Amount: entry.Amount, Flags: fmt.Sprint(entry.Flags.V)}
+		got[i] = flaggedEntry{Account: entry.AccountID, Name: entry.Name, Amount: entry.Amount, Flags: fmt.Sprint(entry.Flags.V)}
 		if entry.BudgetID != nil {
 			got[i].Budget = *entry.BudgetID
 		}
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("transferred entries = %+v; want %+v", got, want)
+		t.Errorf("entries flagged %s = %+v; want %+v", flag, got, want)
 	}
 }
 
@@ -122,9 +122,9 @@ func TestATransferMovesAnAmountFromTheSpendingToABudget(t *testing.T) {
 	client.From("/transfers/create").Post("/transfers", transferForm(account, nil, &holidays, "100")).
 		AssertRedirectToRoute("home")
 
-	assertTransferred(t, client,
-		transferredEntry{account.ID, "Dépense", -10000, 0, "[transfert]"},
-		transferredEntry{account.ID, "Vacances", 10000, holidays.ID, "[transfert]"},
+	assertFlagged(t, client, models.FlagTransfer,
+		flaggedEntry{account.ID, "Dépense", -10000, 0, "[transfert]"},
+		flaggedEntry{account.ID, "Vacances", 10000, holidays.ID, "[transfert]"},
 	)
 	assertSplit(client, account, "800.00 €", "400.00 €", "400.00 €")
 }
@@ -138,9 +138,9 @@ func TestATransferMovesAnAmountBetweenTwoBudgets(t *testing.T) {
 	client.From("/transfers/create").Post("/transfers", transferForm(account, &groceries, &holidays, "120.5")).
 		AssertRedirectToRoute("home")
 
-	assertTransferred(t, client,
-		transferredEntry{account.ID, "Courses", -12050, groceries.ID, "[transfert]"},
-		transferredEntry{account.ID, "Vacances", 12050, holidays.ID, "[transfert]"},
+	assertFlagged(t, client, models.FlagTransfer,
+		flaggedEntry{account.ID, "Courses", -12050, groceries.ID, "[transfert]"},
+		flaggedEntry{account.ID, "Vacances", 12050, holidays.ID, "[transfert]"},
 	)
 	assertSplit(client, account, "800.00 €", "500.00 €", "300.00 €")
 }
@@ -153,9 +153,9 @@ func TestATransferMovesAnAmountFromABudgetToTheSpending(t *testing.T) {
 	client.From("/transfers/create").Post("/transfers", transferForm(account, &groceries, nil, "300")).
 		AssertRedirectToRoute("home")
 
-	assertTransferred(t, client,
-		transferredEntry{account.ID, "Courses", -30000, groceries.ID, "[transfert]"},
-		transferredEntry{account.ID, "Dépense", 30000, 0, "[transfert]"},
+	assertFlagged(t, client, models.FlagTransfer,
+		flaggedEntry{account.ID, "Courses", -30000, groceries.ID, "[transfert]"},
+		flaggedEntry{account.ID, "Dépense", 30000, 0, "[transfert]"},
 	)
 	assertSplit(client, account, "800.00 €", "800.00 €", "0.00 €")
 }

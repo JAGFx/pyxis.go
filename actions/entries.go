@@ -107,7 +107,9 @@ func (c *CreateOrUpdateEntry) Rules() validation.Rules {
 		rule.Field(&c.AccountID, rule.Bail, rules.ActiveAccount, rule.Func(c.keepsItsAssignment)),
 		rule.Field(&c.Name, rules.Required, rules.MaxLength(255)),
 		rule.Field(&c.Amount, rule.Bail, rules.Money, rules.NonZeroAmount, rule.Func(c.fitsTheAssignment)),
-		rule.Field(&c.BudgetID, rule.Bail, rules.ActiveBudget, rule.Func(c.leavesTheAssignmentWithout)),
+		// The entries the application makes take the budget their operation checked, a disabled one included (balancing
+		// it): only those the user types want an active one, pyxis's form offering no other.
+		rule.Field(&c.BudgetID, rule.Bail, rule.When(len(c.Flags) == 0, rules.ActiveBudget), rule.Func(c.leavesTheAssignmentWithout)),
 		rule.Field(&c.AssignmentID, rule.Bail, rule.Func(c.isOfTheAccount), rule.Func(c.goesWithoutBudget)),
 	)
 }

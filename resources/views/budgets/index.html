@@ -107,5 +107,8 @@
     {{if .CanEnable}}
     {{template "components.grid-action-button" (dict "Icon" "enable" "Label" "Activer" "Attrs" (dict "hx-delete" (route "budgets.disabled.destroy" "budget" .ID) "hx-target" (printf "#budget-%d" .ID) "hx-swap" "outerHTML"))}}
     {{end}}
+    {{if .CanBalance}}
+    {{template "components.grid-action-button" (dict "URL" (route "budgets.balances.create" "budget" .ID) "Icon" "see_balance" "Label" "Équilibrer")}}
+    {{end}}
 </div>
 {{end}}

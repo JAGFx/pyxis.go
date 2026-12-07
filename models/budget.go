@@ -61,6 +61,23 @@ func (b Budget) HasCashFlowToBalance() bool {
 	return len(b.CashFlows) > 0
 }
 
+// CashFlowOn is what the past years left on the budget for the account.
+func (b Budget) CashFlowOn(accountID int64) int64 {
+	for _, cashFlow := range b.CashFlows {
+		if cashFlow.AccountID == accountID {
+			return cashFlow.CashFlow
+		}
+	}
+
+	return 0
+}
+
+// CanBalance reports whether the budget may be balanced on an account: not read-only, with something carried on an
+// account (pyxis's BudgetVoter::BALANCE).
+func (b Budget) CanBalance() bool {
+	return b.CanManage() && b.HasCashFlowToBalance()
+}
+
 // CanDisable reports whether the budget may be disabled: active, not read-only.
 func (b Budget) CanDisable() bool {
 	return b.CanManage() && b.Enabled

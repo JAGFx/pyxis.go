@@ -1,0 +1,25 @@
+{{template "layout" .}}
+
+{{define "head"}}{{head "Budgets"}}{{end}}
+
+{{define "content"}}
+{{template "components.page-title" (dict "Icon" "account" "Label" "Budgets" "Detail" (printf "%s - Équilibrer" .Budget.Name) "Before" (render "back" .))}}
+
+{{template "components.card" (dict "Color" "acrylic" "Size" "lg" "Attrs" (dict "class" "shadow-lg") "Content" (render "form" .))}}
+{{end}}
+
+{{define "back"}}
+{{template "components.button" (dict "Href" (route "budgets.index") "Icon" "back" "Color" "acrylic")}}
+{{end}}
+
+{{define "form"}}
+<form method="POST" action="{{route "budgets.balances.store" "budget" .Budget.ID}}">
+    {{csrfField}}
+
+    {{template "components.field-select" (dict "Name" "account" "Label" "Compte" "Required" true "Value" (old "account" .AccountID) "Options" .AccountOptions)}}
+
+    <div class="pt-4 pb-1 flex justify-end">
+        {{template "components.button" (dict "Icon" "save" "Label" "Valider" "Dir" "right" "Size" "lg" "Attrs" (dict "type" "submit"))}}
+    </div>
+</form>
+{{end}}
