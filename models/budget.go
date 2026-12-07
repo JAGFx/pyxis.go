@@ -88,6 +88,26 @@ func (b Budget) CanEnable() bool {
 	return b.CanManage() && !b.Enabled
 }
 
+// BudgetProgress is what a budget's spending of a year amounts to, in positive cents, against its amount (pyxis's
+// BudgetValueObject).
+type BudgetProgress struct {
+	BudgetID int64
+	Name     string
+	Amount   int64
+	Enabled  bool
+	Progress int64
+}
+
+// RelativeProgress is the progress in percent of the budget's amount, 0 for an amount of 0 (pyxis's
+// BudgetProgressTrait).
+func (p BudgetProgress) RelativeProgress() float64 {
+	if p.Amount == 0 {
+		return 0
+	}
+
+	return float64(p.Progress) * 100 / float64(p.Amount)
+}
+
 // HistoryBudget is a budget's yearly snapshot, taken on 1 January for the year before.
 type HistoryBudget struct {
 	ID               int64     `json:"id"`
